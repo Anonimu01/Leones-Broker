@@ -729,16 +729,16 @@ async function getWalletDocForUser(userId) {
   let wallet = await Wallet.findOne({ user: userId }).catch(() => null);
 
   if (!wallet) {
+    const userDoc = await User.findById(userId).catch(() => null);
+    const initialBalance = Number(userDoc?.balance ?? 0) || 0;
     wallet = await Wallet.create({
       user: userId,
-      balanceOwn: 0,
-      balance: 0,
-      credit: 0,
+      balanceOwn: initialBalance,
+      credit: Number(userDoc?.credit ?? 0) || 0,
       marginUsed: 0,
-      leverageFactor: 1,
-      equity: 0,
-      freeMargin: 0,
-      marginLevel: 0,
+      leverageFactor: Number(userDoc?.leverageFactor ?? 1) || 1,
+      pnl: 0,
+      equityReported: initialBalance,
     });
   }
 
