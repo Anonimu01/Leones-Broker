@@ -1730,6 +1730,12 @@ if (window.__LEONES_BOOTED__) {
       const mainBalance = safeAccount.balanceOwn ?? safeAccount.mainBalance ?? balance;
       const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
       const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
+      const realisedProfit = Number(safeAccount.totalProfit ?? 0);
+      const realisedLoss = Number(safeAccount.totalLoss ?? 0);
+      const openPnl = Number(safeAccount.openPnl ?? pnl ?? 0) || 0;
+      const liveProfit = Number(safeAccount.liveTotalProfit ?? (realisedProfit + Math.max(openPnl, 0)));
+      const liveLoss = Number(safeAccount.liveTotalLoss ?? (realisedLoss + Math.max(-openPnl, 0)));
+      const liveNet = Number(safeAccount.liveNetProfitLoss ?? (liveProfit - liveLoss));
 
       const nameSpan = document.getElementById('private-name-full');
       if (nameSpan) nameSpan.textContent = displayName || 'Cuenta';
@@ -1749,16 +1755,16 @@ if (window.__LEONES_BOOTED__) {
       const pnlEl = document.getElementById('pnlEl');
       if (pnlEl) pnlEl.textContent = pnl !== null && pnl !== undefined ? Number(pnl).toLocaleString('es-DO') : '--';
 
-      // Resultado realizado de operaciones cerradas: ganancias menos pérdidas.
-      const totalProfit = Number(safeAccount.totalProfit ?? 0);
-      const totalLoss = Number(safeAccount.totalLoss ?? 0);
-      const netProfitLoss = Number(safeAccount.netProfitLoss ?? (totalProfit - totalLoss));
+      // El recuadro muestra operaciones cerradas + P/L flotante de las abiertas.
+      const totalProfit = liveProfit;
+      const totalLoss = liveLoss;
+      const netProfitLoss = liveNet;
       const pnlProfitEl = document.getElementById('pnlProfit');
       const pnlLossEl = document.getElementById('pnlLoss');
       const pnlTotalEl = document.getElementById('pnlTotal');
       const pnlClosedEl = document.getElementById('pnlClosedTrades');
       if (pnlProfitEl) pnlProfitEl.textContent = formatMoney(totalProfit);
-      if (pnlLossEl) pnlLossEl.textContent = formatMoney(totalLoss);
+      if (pnlLossEl) pnlLossEl.textContent = '-' + formatMoney(totalLoss);
       if (pnlTotalEl) {
         pnlTotalEl.textContent = formatMoney(netProfitLoss);
         pnlTotalEl.style.color = netProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
@@ -1770,9 +1776,11 @@ if (window.__LEONES_BOOTED__) {
       const inicioLoss = document.getElementById('inicioPnlLoss');
       const inicioNet = document.getElementById('inicioPnlNet');
       const inicioBalance = document.getElementById('inicioPnlBalance');
+      const inicioEquity = document.getElementById('inicioPnlEquity');
       const currency = safeAccount.currency || DEFAULT_CURRENCY;
       if (inicioProfit) inicioProfit.textContent = formatMoney(totalProfit, currency);
-      if (inicioLoss) inicioLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, currency) : formatMoney(0, currency);
+      if (inicioLoss) inicioLoss.textContent = '-' + formatMoney(totalLoss, currency);
+      if (inicioEquity) inicioEquity.textContent = equity !== null && equity !== undefined ? formatMoney(equity, currency) : '--';
       if (inicioNet) {
         inicioNet.textContent = formatMoney(netProfitLoss, currency);
         inicioNet.style.color = netProfitLoss >= 0 ? '#00e889' : '#ff5b65';
@@ -4570,6 +4578,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const email = safeAccount.email || getUser().email || '--';
     const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
     const mainBalance = safeAccount.balanceOwn ?? safeAccount.mainBalance ?? balance;
+    const availableBalance = safeAccount.availableBalance ?? safeAccount.freeMargin ?? balance ?? mainBalance ?? null;
     const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
     const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
     const lev = effectiveLeverage(getActiveSymbolMeta());
