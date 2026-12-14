@@ -890,7 +890,7 @@ function getCurrentPriceForSymbol(symbol) {
 
 async function resolvePriceWithFallback(symbol, body = {}, side = null, action = "mark") {
   if (isSimulatedTradingMode()) {
-    const quote = getSimulatedMarketQuote(symbol, false);
+    const quote = getSimulatedMarketQuote(symbol, true);
     if (!quote) return null;
     simulatedActiveSymbols.add(quote.symbol);
     safeStorePrice(quote.symbol, quote.price, quote);
