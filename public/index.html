@@ -7415,94 +7415,58 @@ function showOnlyPanel(id) {
   /* =========================
      🔥 ORDEN REAL SIN ERROR
   ========================= */
-function forceTrade(direction) {
+async function forceTrade(direction) {
   const api = ext();
+  const topAmount = document.getElementById("brokerOrderSize");
+  const bottomAmount = document.getElementById("brokerOrderSizeBottom");
+  const amount = Number(topAmount?.value || bottomAmount?.value || 0);
 
-  const amountInput = document.getElementById("brokerOrderSize");
-  const amount = parseFloat(amountInput?.value);
-
-  if (!amount || amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     alert("Coloca un monto válido");
     return;
   }
 
   const symbol = window.selectedSymbol || api.activeSymbol || window.TR?.activeSymbol;
-
   if (!symbol) {
     alert("Selecciona un símbolo");
     return;
   }
 
-  // 🔥 PRECIO ACTUAL (FIX REAL)
-  const price =
-    api?.prices?.[symbol] ??
-    api?.lastPrice ??
-    null;
-
-  if (!price) {
-    console.warn("⚠️ Precio no disponible, usando entry temporal");
+  if (typeof api.placeOrder !== "function") {
+    alert("La función de compra/venta no está disponible.");
+    return;
   }
 
-  const payload = {
-    symbol: symbol,
-    side: direction,
-    qty: amount,
-    entryPrice: price || 0 // 🔥 evita que falle el backend y el pnl
-  };
-
-  console.log("🚀 Enviando orden:", payload);
-
-  api.placeOrder?.(payload);
-
-  /* =========================
-     🔥 FETCH CORRECTO (AQUÍ DENTRO)
-  ========================= */
-  fetch("/api/trade/open", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer " + (localStorage.getItem("token") || "")
-    },
-    body: JSON.stringify({
-      symbol: symbol,
-      side: direction,
-      qty: amount,
-      entryPrice: price || 0
-    })
-  })
-  .then(async res => {
-    const data = await res.json();
-    console.log("📩 RESPUESTA BACKEND:", data);
-
-    if (!res.ok) {
-      console.error("❌ ERROR 400:", data);
-      alert(data?.message || "Error al abrir la operación");
-      return;
+  try {
+    // Una sola ruta de ejecución: evita duplicar la orden con un segundo fetch.
+    const result = await api.placeOrder(String(direction).toUpperCase());
+    if (!result || result.success === false || result.ok === false || result.error) {
+      return result;
     }
 
-    console.log("✅ ORDEN ABIERTA CORRECTAMENTE");
-  })
-  .catch(err => {
-    console.error("❌ ERROR FETCH:", err);
-  });
-
-  LAST_AMOUNT = amountInput.value;
-  restoreAmount();
+    LAST_AMOUNT = null;
+    [topAmount, bottomAmount].forEach(input => {
+      if (input) input.value = "";
+    });
+    document.getElementById("brokerOrderSize")?.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("brokerOrderSizeBottom")?.dispatchEvent(new Event("input", { bubbles: true }));
+    return result;
+  } catch (err) {
+    console.error("[LEONES] Error al enviar la orden:", err);
+    alert(err?.message || "No se pudo enviar la orden");
+    return null;
+  }
 }
 
 /* =========================
    🔥 BOTONES BUY / SELL
 ========================= */
 document.addEventListener("click", (e) => {
-  if (e.target.matches('[data-action="buy"]')) {
-    e.preventDefault();
-    forceTrade("buy");
-  }
-
-  if (e.target.matches('[data-action="sell"]')) {
-    e.preventDefault();
-    forceTrade("sell");
-  }
+  const button = e.target.closest('[data-action="buy"], [data-action="sell"]');
+  if (!button) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  forceTrade(button.matches('[data-action="sell"]') ? "sell" : "buy");
 }, true);
  /* =========================
      🔥 PANEL FLOTANTE TRADES — NIVEL DIOS
