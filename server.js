@@ -751,11 +751,12 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
   // El margen reservado ya pertenece al balance; no se suma al patrimonio.
-  const equity = balanceOwn + pnl + credit;
-  const freeMargin = Math.max(equity - marginUsed, 0);
+  const equity = balanceOwn + marginUsed + pnl + credit;
+  const displayedBalance = balanceOwn + pnl;
+  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
-    balance: balanceOwn,
+    balance: displayedBalance,
     balanceOwn,
     credit,
     equity,
@@ -869,7 +870,7 @@ async function buildAccountForUser(userDoc) {
 
     email: userDoc.email || "",
 
-      balance,
+      balance: normalizedWallet.balance,
       balanceOwn: balance,
       availableBalance: normalizedWallet.availableBalance,
       equity: normalizedWallet.equity,
@@ -1057,7 +1058,7 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
   // El margen reservado no se vuelve a acreditar como efectivo al cerrar.
-  wallet.balanceOwn = balanceBefore + realizedPnl;
+  wallet.balanceOwn = balanceBefore + reservedMargin + realizedPnl;
   wallet.balance = wallet.balanceOwn;
   wallet.equity = wallet.balanceOwn + credit;
   wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
@@ -1073,6 +1074,7 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   position.closePrice = closePx;
   position.realizedPnl = realizedPnl;
   position.pnl = realizedPnl;
+  position.marginReserved = 0;
   position.closedAt = new Date();
   position.updatedAt = new Date();
   await positionDoc.save();
@@ -2096,7 +2098,7 @@ app.post("/api/trade/open", async (req, res) => {
     // ACCOUNT + MARGIN
     // =========================
     const equity = balanceOwn + credit;
-    const freeMargin = Math.max(equity - marginUsed, 0);
+    const freeMargin = Math.max(balanceOwn + credit, 0);
 
     // =========================
     // AUTO LOT SYSTEM
@@ -2161,15 +2163,18 @@ app.post("/api/trade/open", async (req, res) => {
     // =========================
     // WALLET UPDATE
     // =========================
-    wallet.marginUsed = marginUsed + requiredMargin;
+    if (balanceOwn < requiredMargin) {
+      return res.status(400).json({ ok: false, error: "insufficient_balance", message: "El saldo disponible no cubre el margen requerido.", requiredMargin, balanceOwn });
+    }
 
-    wallet.balanceOwn = balanceOwn;
-    wallet.balance = wallet.balanceOwn;
-
-    wallet.equity = equity;
-    wallet.freeMargin = Math.max(equity - wallet.marginUsed, 0);
-
+    wallet.balanceOwn = Math.round((balanceOwn - requiredMargin) * 100) / 100;
+    wallet.marginUsed = Math.round((marginUsed + requiredMargin) * 100) / 100;
+    wallet.equity = wallet.balanceOwn + wallet.marginUsed + credit;
+    wallet.freeMargin = wallet.balanceOwn + credit;
+    wallet.updatedAt = new Date();
     await wallet.save();
+    user.balance = wallet.balanceOwn;
+    await user.save();
 
     // =========================
     // POSITION
