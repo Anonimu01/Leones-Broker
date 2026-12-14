@@ -47,14 +47,14 @@ export const startRiskWatcher = ({ intervalMs = 5000, alertThreshold = 30, close
               const qty = Number(pos.qty ?? pos.quantity ?? 0);
               const side = String(pos.side || pos.direction || "").toUpperCase();
               const realized = (closePrice - entry) * qty * (side === "SELL" || side === "SHORT" ? -1 : 1);
-              wallet.balanceOwn = (Number(wallet.balanceOwn ?? wallet.balance ?? 0) || 0) + realized;
-              wallet.balance = wallet.balanceOwn;
+              wallet.balanceOwn = (Number(wallet.balanceOwn ?? wallet.balance ?? 0) || 0) + (Number(pos.marginReserved) || 0) + realized;
               wallet.marginUsed = Math.max(0, (Number(wallet.marginUsed) || 0) - (Number(pos.marginReserved) || 0));
               pos.status = "CLOSED";
               pos.currentPrice = closePrice;
               pos.closePrice = closePrice;
               pos.realizedPnl = realized;
               pos.pnl = realized;
+              pos.marginReserved = 0;
               pos.unrealizedPnl = 0;
               pos.closedAt = new Date();
               pos.updatedAt = new Date();
