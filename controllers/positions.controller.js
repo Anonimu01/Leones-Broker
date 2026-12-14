@@ -1,176 +1,138 @@
 import Position from "../models/position.model.js";
-import Wallet from "../models/wallet.model.js";
+import { closeTrade as settleTrade } from "./trade.controller.js";
+
+function getUserId(user) {
+  return user?._id || user?.id || user?.userId || null;
+}
 
 /**
  * GET /positions
  */
 export const getPositions = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?._id;
-    if (!userId) {
-      return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
-    }
+    const userId = getUserId(req.user);
+    if (!userId) return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
 
     const positions = await Position.find({
       user: userId,
-      status: "OPEN"
-    }).lean();
+      status: { $in: ["OPEN", "open", "Open"] }
+    }).sort({ createdAt: -1 }).lean();
 
-    return res.json({
-      ok: true,
-      data: positions
-    });
-
+    return res.json({ ok: true, data: positions, positions });
   } catch (err) {
     console.error("getPositions error:", err);
-    return res.status(500).json({
-      ok: false,
-      msg: "Error obteniendo posiciones"
-    });
+    return res.status(500).json({ ok: false, msg: "Error obteniendo posiciones" });
   }
 };
-
 
 /**
  * POST /positions/close
+ * Reutiliza el mismo cierre transaccional del flujo principal:
+ * devuelve margen reservado + P/L realizado y actualiza Wallet y User.
  */
 export const closePosition = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?._id;
-    const { id, currentPrice } = req.body;
+    const userId = getUserId(req.user);
+    const positionId = req.body?.id || req.body?.positionId || req.body?.tradeId;
+    if (!userId) return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
+    if (!positionId) return res.status(400).json({ ok: false, msg: "Id requerido" });
 
-    if (!userId) {
-      return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
-    }
-
-    if (!id) {
-      return res.status(400).json({ ok: false, msg: "Id requerido" });
-    }
-
-    const pos = await Position.findOne({
-      _id: id,
+    const position = await Position.findOne({
+      _id: positionId,
       user: userId,
-      status: "OPEN"
+      status: { $in: ["OPEN", "open", "Open"] }
+    }).lean();
+
+    if (!position) return res.status(404).json({ ok: false, msg: "Posición no encontrada" });
+
+    const closePrice = Number(
+      req.body?.currentPrice ??
+      req.body?.closePrice ??
+      position.currentPrice ??
+      position.entryPrice
+    );
+    if (!Number.isFinite(closePrice) || closePrice <= 0) {
+      return res.status(409).json({ ok: false, error: "live_quote_unavailable" });
+    }
+
+    const result = await settleTrade({
+      user: { _id: userId },
+      positionId: position._id,
+      closePrice
     });
-
-    if (!pos) {
-      return res.status(404).json({ ok: false, msg: "Posición no encontrada" });
+    if (!result?.ok) {
+      const status = result.error === "position_not_found" ? 404 : result.retryable ? 503 : 409;
+      return res.status(status).json({ ok: false, error: result.error, retryable: Boolean(result.retryable) });
     }
-
-    const priceNow = Number(currentPrice ?? pos.currentPrice ?? pos.entryPrice ?? 0);
-    const entry = Number(pos.entryPrice || 0);
-    const qty = Number(pos.qty || 0);
-
-    const sign = (pos.side === "SHORT" || pos.side === "SELL") ? -1 : 1;
-
-    const realized = (priceNow - entry) * qty * sign;
-
-    const wallet = await Wallet.findOne({ user: userId });
-
-    if (wallet) {
-      // liberar margen
-      wallet.marginUsed = Math.max(0, (wallet.marginUsed || 0) - (pos.marginReserved || 0));
-
-      // aplicar ganancia o pérdida
-      wallet.balanceOwn = (wallet.balanceOwn || 0) + realized;
-
-      await wallet.save();
-    }
-
-    pos.status = "CLOSED";
-    pos.realizedPnl = realized;
-    pos.currentPrice = priceNow;
-    pos.closedAt = new Date();
-
-    await pos.save();
 
     return res.json({
-      ok: true,
+      ...result,
       msg: "Posición cerrada",
       data: {
-        realizedPnl: realized,
-        newBalance: wallet ? wallet.balanceOwn : null
+        realizedPnl: result.realizedPnl,
+        marginReleased: result.marginReleased,
+        newBalance: result.balanceAfter,
+        account: result.account
       }
     });
-
   } catch (err) {
     console.error("closePosition error:", err);
-    return res.status(500).json({
-      ok: false,
-      msg: "Error cerrando posición"
-    });
+    return res.status(500).json({ ok: false, msg: "Error cerrando posición", error: err?.message });
   }
 };
 
-
 /**
  * POST /positions/close-all
+ * Cada posición se liquida a través del mismo cierre transaccional e idempotente.
  */
 export const closeAllPositions = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?._id;
-
-    if (!userId) {
-      return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
-    }
+    const userId = getUserId(req.user);
+    if (!userId) return res.status(401).json({ ok: false, msg: "Usuario no autenticado" });
 
     const openPositions = await Position.find({
       user: userId,
-      status: "OPEN"
-    });
+      status: { $in: ["OPEN", "open", "Open"] }
+    }).sort({ createdAt: 1 }).lean();
 
     if (!openPositions.length) {
-      return res.json({
-        ok: true,
-        msg: "No hay posiciones abiertas",
-        data: { closed: 0 }
-      });
+      return res.json({ ok: true, msg: "No hay posiciones abiertas", data: { closed: 0 } });
     }
 
-    const wallet = await Wallet.findOne({ user: userId });
-
-    let totalRealized = 0;
-
-    for (const pos of openPositions) {
-      const priceNow = Number(pos.currentPrice ?? pos.entryPrice ?? 0);
-      const entry = Number(pos.entryPrice || 0);
-      const qty = Number(pos.qty || 0);
-
-      const sign = (pos.side === "SHORT" || pos.side === "SELL") ? -1 : 1;
-
-      const realized = (priceNow - entry) * qty * sign;
-
-      if (wallet) {
-        wallet.marginUsed = Math.max(0, (wallet.marginUsed || 0) - (pos.marginReserved || 0));
-        wallet.balanceOwn = (wallet.balanceOwn || 0) + realized;
+    const results = [];
+    for (const position of openPositions) {
+      const closePrice = Number(position.currentPrice ?? position.entryPrice ?? 0);
+      if (!Number.isFinite(closePrice) || closePrice <= 0) {
+        results.push({ ok: false, positionId: String(position._id), error: "live_quote_unavailable" });
+        continue;
       }
 
-      pos.status = "CLOSED";
-      pos.realizedPnl = realized;
-      pos.closedAt = new Date();
-
-      await pos.save();
-
-      totalRealized += realized;
+      const result = await settleTrade({
+        user: { _id: userId },
+        positionId: position._id,
+        closePrice
+      });
+      results.push({ ...result, positionId: String(position._id) });
     }
 
-    if (wallet) await wallet.save();
+    const lastSuccess = [...results].reverse().find((item) => item?.ok);
+    const totalRealized = Math.round(
+      results.reduce((sum, item) => sum + (item?.ok ? Number(item.realizedPnl || 0) : 0), 0) * 100
+    ) / 100;
 
     return res.json({
-      ok: true,
-      msg: "Posiciones cerradas",
+      ok: results.every((item) => item?.ok),
+      msg: "Cierre de operaciones completado",
       data: {
-        closed: openPositions.length,
+        closed: results.filter((item) => item?.ok).length,
         totalRealized,
-        newBalance: wallet ? wallet.balanceOwn : null
+        newBalance: lastSuccess?.balanceAfter ?? null,
+        account: lastSuccess?.account ?? null,
+        results
       }
     });
-
   } catch (err) {
     console.error("closeAllPositions error:", err);
-    return res.status(500).json({
-      ok: false,
-      msg: "Error cerrando posiciones"
-    });
+    return res.status(500).json({ ok: false, msg: "Error cerrando posiciones", error: err?.message });
   }
 };
