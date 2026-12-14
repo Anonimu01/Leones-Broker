@@ -113,6 +113,13 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
+    // Corregir entradas Forex dañadas por el antiguo precio aleatorio.
+    // Se mantiene el margen reservado y el notional original; no se inventa una pérdida.
+    if (typeof global.repairSimulatedForexPosition === "function") {
+      const repairedPosition = await global.repairSimulatedForexPosition(position, closePrice);
+      if (repairedPosition) position = repairedPosition;
+    }
+
     const entryPrice = Number(position.entryPrice || 0);
     const cleanMarketSymbol = normalizeQuoteSymbol(positionSymbol);
     const looksLikeForex = /^[A-Z]{6}$/.test(cleanMarketSymbol) &&
@@ -162,6 +169,10 @@ router.post("/close-all", authMiddleware, async (req, res) => {
       const price = getExecutableCloseQuote(pos.symbol, pos.side) ||
         await global.resolveLivePrice?.(pos.symbol, {}, pos.side, "close") ||
         getFreshStoredPrice(pos);
+      if (price && typeof global.repairSimulatedForexPosition === "function") {
+        const repaired = await global.repairSimulatedForexPosition(pos, price);
+        if (repaired) Object.assign(pos, repaired);
+      }
       if (!price) {
         results.push({ ok: false, positionId: String(pos._id), error: "live_quote_unavailable" });
         continue;
