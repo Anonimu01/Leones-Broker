@@ -5474,12 +5474,28 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     return;
   }
 
-  // 🔥 PAYLOAD COMPATIBLE CON CUALQUIER BACKEND
+  // Enviar la última cotización visible como respaldo. El servidor primero
+  // intenta usar su propio proveedor y solo usa este precio si no tiene uno.
+  const normalizedSymbol = normalizeSymbol(symbol);
+  const matchingQuote = (state.quotes || []).find((quote) =>
+    normalizeSymbol(quote?.symbol || quote?.ticker || '') === normalizedSymbol
+  );
+  const visiblePrice = Number(
+    currentQuote(symbol)?.price ??
+    matchingQuote?.price ??
+    TR.symbolPrices?.[symbol]?.price ??
+    TR.symbolPrices?.[normalizedSymbol]?.price ??
+    position?.currentPrice ??
+    position?.raw?.currentPrice ??
+    0
+  );
+
   const payload = {
     id: pid,
     positionId: pid,
     tradeId: pid,
-    symbol
+    symbol,
+    ...(Number.isFinite(visiblePrice) && visiblePrice > 0 ? { price: visiblePrice } : {})
   };
 
   console.log("🔴 CERRANDO OPERACIÓN:", payload);
@@ -5504,7 +5520,18 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     return;
   }
 
-  console.log("🟢 OPERACIÓN CERRADA:", res);
+  console.log("🟢 OPERACIÓN CERRADA:", {
+    ...res,
+    accounting: {
+      side: res?.side ?? res?.position?.side,
+      entryPrice: res?.entryPrice ?? res?.position?.entryPrice,
+      closePrice: res?.closePrice ?? res?.position?.closePrice,
+      quantity: res?.quantity ?? res?.qty ?? res?.position?.qty,
+      realizedPnl: res?.realizedPnl ?? res?.pnl,
+      balanceBefore: res?.balanceBefore,
+      balanceAfter: res?.balanceAfter ?? res?.balanceOwn
+    }
+  });
 
   // 🔥 ACTUALIZAR BALANCE INMEDIATO
   const account = extractAccountSource(res || {});
