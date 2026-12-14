@@ -19,6 +19,9 @@ function getExecutableCloseQuote(symbol, side) {
   const directPrice = Number(direct?.price ?? direct);
   if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
 
+  const centralPrice = Number(global.getCurrentPriceForSymbol?.(symbol));
+  if (Number.isFinite(centralPrice) && centralPrice > 0) return centralPrice;
+
   const store = handler?.prices;
   if (!store) return null;
   const target = normalizeQuoteSymbol(symbol);
@@ -38,6 +41,20 @@ function getExecutableCloseQuote(symbol, side) {
 
 function getUserId(user) {
   return user?._id || user?.id || user?.userId || null;
+}
+
+function getFreshStoredPrice(position = {}) {
+  const price = Number(position.currentPrice);
+  const entry = Number(position.entryPrice);
+  if (!Number.isFinite(price) || price <= 0) return null;
+
+  const createdAt = new Date(position.createdAt || 0).getTime();
+  const updatedAt = new Date(position.updatedAt || 0).getTime();
+  const changedFromEntry = Number.isFinite(entry) && entry > 0 && Math.abs(price - entry) > 1e-10;
+  const refreshedAfterOpen = Number.isFinite(createdAt) && Number.isFinite(updatedAt) &&
+    createdAt > 0 && updatedAt > createdAt;
+
+  return changedFromEntry || refreshedAfterOpen ? price : null;
 }
 
 router.get("/", authMiddleware, async (req, res) => {
@@ -90,11 +107,11 @@ router.post("/close", authMiddleware, async (req, res) => {
     // por el navegador solo sirve como respaldo cuando el servidor no tiene esa
     // cotización cargada (por ejemplo, símbolos que no están suscritos en Polygon).
     const serverQuote = getExecutableCloseQuote(position.symbol || symbol, position.side);
-    const suppliedPrice = Number(price);
-    const storedPrice = Number(position.currentPrice);
+    const suppliedPrice = body.priceSource === "last-known" ? null : Number(price);
+    const storedPrice = getFreshStoredPrice(position);
     const closePrice = serverQuote ||
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
-      (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
+      storedPrice;
 
     const priceSource = serverQuote ? "server-live" :
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? "client-live-fallback" : "position-last");
@@ -136,7 +153,7 @@ router.post("/close-all", authMiddleware, async (req, res) => {
     const results = [];
 
     for (const pos of positions) {
-      const price = getExecutableCloseQuote(pos.symbol, pos.side) || Number(pos.currentPrice);
+      const price = getExecutableCloseQuote(pos.symbol, pos.side) || getFreshStoredPrice(pos);
       if (!price) {
         results.push({ ok: false, positionId: String(pos._id), error: "live_quote_unavailable" });
         continue;
