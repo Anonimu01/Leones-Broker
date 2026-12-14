@@ -5484,46 +5484,23 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
   console.log("🔴 CERRANDO OPERACIÓN:", payload);
 
-  const endpoints = [
-    '/positions/close',
-    '/positions/close-position',
-    '/trade/close',
-    '/api/positions/close',
-    '/api/positions/close-position',
-    '/api/trade/close'
-  ];
-
+  // Ruta registrada en server.js: app.use("/api/positions", positionsRoutes).
+  // No probar rutas sin prefijo: un 404 temprano impedía alcanzar el endpoint real.
   let res = null;
-  let lastCloseError = null;
-
-  for (const ep of endpoints) {
-    try {
-      const attempt = await apiFetch(ep, {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
-
-      console.log("📡 intento:", ep, attempt);
-
-      if (attempt && (attempt.ok === true || attempt.success === true)) {
-        res = attempt;
-        break;
-      }
-
-      lastCloseError = new Error(attempt?.message || attempt?.error || 'El servidor rechazó el cierre.');
-      // No seguir probando rutas alternativas si el servidor respondió un error de negocio.
-      if (attempt?.error === 'live_quote_unavailable' || attempt?.error === 'position_not_found') break;
-
-    } catch (e) {
-      lastCloseError = e;
-      console.warn("❌ error en endpoint:", ep, e);
-      if (e?.status === 409 || e?.status === 404) break;
-    }
+  try {
+    res = await apiFetch('/api/positions/close', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    console.log("📡 cierre solicitado por /api/positions/close:", res);
+  } catch (e) {
+    console.error("❌ fallo al cerrar posición:", e);
+    alert("No se pudo cerrar la operación: " + (e?.message || "Error del servidor"));
+    return;
   }
 
-  if (!res) {
-    const detail = lastCloseError?.message || 'No se recibió una respuesta válida del servidor.';
-    alert("No se pudo cerrar la operación: " + detail);
+  if (!res || (res.ok !== true && res.success !== true)) {
+    alert("No se pudo cerrar la operación: " + (res?.message || res?.error || "El servidor rechazó el cierre."));
     return;
   }
 
