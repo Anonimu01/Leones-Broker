@@ -2032,11 +2032,7 @@ if (window.__LEONES_BOOTED__) {
 
       window.__LEONES_SOCKET__ = { socket: s };
 
-      s.on('connect', () => {
-        log('socket connected', s.id);
-        const meta = getActiveSymbolMeta();
-        if (meta) requestRealtimeForSymbol(meta);
-      });
+      s.on('connect', () => log('socket connected', s.id));
       s.on('disconnect', (r) => log('socket disconnected', r));
       s.on('connect_error', (err) => warn('socket connect_error', err));
       s.on('prices_snapshot', () => {});
@@ -5729,13 +5725,21 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     if (!meta) throw new Error('Selecciona un símbolo antes de operar');
     if (!Number.isFinite(size) || size <= 0) throw new Error('Escribe un monto válido');
 
-    const quotePrice = Number(
+    let quotePrice = Number(
       orderType !== 'Market' && Number.isFinite(priceVal) && priceVal > 0
         ? priceVal
         : (currentQuote(meta.symbol)?.price ?? TR.symbolPrices?.[meta.symbol]?.price ?? 0)
     );
+
+    // Si el socket aún no entregó el primer tick, pedir la misma cotización al servidor.
     if (!Number.isFinite(quotePrice) || quotePrice <= 0) {
-      throw new Error('No hay una cotización válida para calcular la operación.');
+      const quoteResponse = await apiFetch('/api/price?symbol=' + encodeURIComponent(meta.symbol)).catch(() => null);
+      const serverPrice = Number(quoteResponse?.price ?? quoteResponse?.currentPrice);
+      if (Number.isFinite(serverPrice) && serverPrice > 0) quotePrice = serverPrice;
+    }
+
+    if (!Number.isFinite(quotePrice) || quotePrice <= 0) {
+      throw new Error('No hay un precio simulado disponible para calcular la operación.');
     }
 
     // El campo de la pantalla es el importe en dinero. Convertirlo a unidades
