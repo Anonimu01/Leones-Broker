@@ -1,6 +1,7 @@
 import express from "express";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 import { openTrade, closeTrade } from "../controllers/trade.controller.js";
+import Position from "../models/position.model.js";
 
 const router = express.Router();
 
@@ -17,7 +18,7 @@ function normalizeSymbol(symbol = "") {
 // =========================
 // 🔥 OBTENER PRECIO REAL (FIX DEFINITIVO)
 // =========================
-function getLivePriceSafe(symbol) {
+function getLivePriceSafe(symbol, positionSide = null) {
   try {
     const store = global.priceHandler?.prices;
     if (!store) return null;
@@ -43,12 +44,14 @@ function getLivePriceSafe(symbol) {
 
       if (!match) continue;
 
-      const price =
-        Number(val?.price) ||
-        Number(val?.last) ||
-        Number(val?.close) ||
-        Number(val?.bid) ||
-        Number(val?.ask);
+      // Al cerrar BUY se vende al BID; al cerrar SELL se recompra al ASK.
+      const side = String(positionSide || "").toUpperCase();
+      const executable = side === "BUY"
+        ? (val?.bid ?? val?.raw?.bid)
+        : side === "SELL"
+          ? (val?.ask ?? val?.raw?.ask)
+          : null;
+      const price = Number(executable) || Number(val?.price) || Number(val?.last) || Number(val?.close);
 
       if (Number.isFinite(price) && price > 0) {
         return price;
@@ -123,16 +126,19 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(400).json({ ok: false, error: "positionId requerido" });
     }
 
-    let price = Number(body.price);
-
-    // 🔥 BUSCAR PRECIO REAL
-    if (!Number.isFinite(price) || price <= 0) {
-      price = getLivePriceSafe(symbol);
+    const position = await Position.findOne({ _id: positionId, user: user._id });
+    if (!position) {
+      return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
-    // 🔥 FALLBACK FINAL
+    // Nunca cerrar con un precio inventado ni con el precio de entrada.
+    const price = getLivePriceSafe(position.symbol || symbol, position.side);
     if (!Number.isFinite(price) || price <= 0) {
-      price = 100 + Math.random() * 5;
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No hay una cotización válida del mercado para cerrar esta posición."
+      });
     }
 
     const result = await closeTrade({
