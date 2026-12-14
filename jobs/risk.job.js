@@ -49,8 +49,7 @@ export const startRiskWatcher = ({ intervalMs = 5000, alertThreshold = 30, close
             alertLevel = Number.isFinite(marginLevel) ? marginLevel : null;
 
             if (positions.length && Number.isFinite(marginLevel) && marginLevel <= closeThreshold) {
-              let cashAfter = cash;
-              let marginAfter = marginUsed;
+              let totalRealized = 0;
 
               for (const pos of positions) {
                 const closePrice = Number(pos.currentPrice ?? pos.entryPrice ?? 0);
@@ -58,22 +57,26 @@ export const startRiskWatcher = ({ intervalMs = 5000, alertThreshold = 30, close
                 const qty = Number(pos.qty ?? pos.quantity ?? 0);
                 const side = String(pos.side || pos.direction || "").toUpperCase();
                 const realized = money((closePrice - entry) * qty * (side === "SELL" || side === "SHORT" ? -1 : 1));
-                const reserved = money(pos.marginReserved ?? 0);
-
-                cashAfter = money(cashAfter + reserved + realized);
-                marginAfter = Math.max(0, money(marginAfter - reserved));
+                totalRealized = money(totalRealized + realized);
 
                 pos.status = "CLOSED";
                 pos.closePrice = closePrice;
                 pos.currentPrice = closePrice;
                 pos.realizedPnl = realized;
                 pos.pnl = realized;
+                pos.profit = realized;
                 pos.marginReserved = 0;
                 pos.unrealizedPnl = 0;
                 pos.closedAt = new Date();
                 pos.updatedAt = new Date();
                 await pos.save({ session });
               }
+
+              // Como se liquidan todas las posiciones de esta billetera,
+              // se devuelve el margen agregado una sola vez, incluso si una
+              // posición antigua no tenía guardado su marginReserved.
+              const cashAfter = money(cash + marginUsed + totalRealized);
+              const marginAfter = 0;
 
               wallet.balanceOwn = cashAfter;
               wallet.marginUsed = marginAfter;
