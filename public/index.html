@@ -5492,6 +5492,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   ];
 
   let res = null;
+  let lastCloseError = null;
 
   for (const ep of endpoints) {
     try {
@@ -5502,20 +5503,25 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
       console.log("📡 intento:", ep, attempt);
 
-      // 🔥 SOLO ACEPTA RESPUESTA REAL
       if (attempt && (attempt.ok === true || attempt.success === true)) {
         res = attempt;
         break;
       }
 
+      lastCloseError = new Error(attempt?.message || attempt?.error || 'El servidor rechazó el cierre.');
+      // No seguir probando rutas alternativas si el servidor respondió un error de negocio.
+      if (attempt?.error === 'live_quote_unavailable' || attempt?.error === 'position_not_found') break;
+
     } catch (e) {
+      lastCloseError = e;
       console.warn("❌ error en endpoint:", ep, e);
+      if (e?.status === 409 || e?.status === 404) break;
     }
   }
 
-  // ❌ SI NINGÚN ENDPOINT FUNCIONÓ
   if (!res) {
-    alert("No se pudo cerrar la operación (backend no respondió correctamente)");
+    const detail = lastCloseError?.message || 'No se recibió una respuesta válida del servidor.';
+    alert("No se pudo cerrar la operación: " + detail);
     return;
   }
 
