@@ -2154,7 +2154,7 @@ app.post("/api/trade/open", async (req, res) => {
     // La operación no puede superar el saldo disponible, aunque la cuenta
     // tenga apalancamiento. Las pérdidas flotantes reducen este saldo y las
     // ganancias flotantes lo aumentan.
-    if (notional > availableBalance || requiredMargin > balanceOwn) {
+    if (notional > availableBalance) {
       return res.status(400).json({
         ok: false,
         error: "insufficient_balance",
@@ -2205,7 +2205,7 @@ app.post("/api/trade/open", async (req, res) => {
         );
         const availableBefore = Math.max(cashBefore + txOpenPnl, 0);
 
-        if (notional > availableBefore || requiredMargin > cashBefore) {
+        if (notional > availableBefore) {
           const error = new Error("insufficient_balance");
           error.code = "insufficient_balance";
           error.balanceOwn = cashBefore;
