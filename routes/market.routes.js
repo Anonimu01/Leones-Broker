@@ -1,5 +1,4 @@
 import express from "express";
-import { updateLivePrice } from "../controllers/trade.controller.js";
 
 // =========================
 // HELPERS
@@ -137,32 +136,14 @@ export default function marketRoutesFactory(deps = {}) {
   // =========================
   // UPDATE PRICE
   // =========================
-  router.post("/price", async (req, res) => {
-    try {
-      let { symbol, price } = req.body;
-
-      symbol = normalizeSymbolInput(symbol);
-      price = Number(price);
-
-      if (!symbol) {
-        return res.status(400).json({ ok: false, error: "symbol_required" });
-      }
-
-      if (!Number.isFinite(price) || price <= 0) {
-        price = findPrice(symbol);
-      }
-
-
-      await updateLivePrice({ symbol, price });
-
-      return res.json({
-        ok: true,
-        symbol,
-        price,
-      });
-    } catch (err) {
-      return res.status(500).json({ ok: false, error: "server_error" });
-    }
+  // Los precios solo pueden entrar por el feed de mercado confiable del servidor.
+  // Este endpoint público queda deshabilitado para impedir manipulación de cotizaciones.
+  router.post("/price", (_req, res) => {
+    return res.status(405).json({
+      ok: false,
+      error: "market_feed_write_disabled",
+      message: "Las cotizaciones se actualizan únicamente desde el proveedor de mercado configurado."
+    });
   });
 
   // =========================
