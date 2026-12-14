@@ -305,12 +305,55 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
           // P/L realizado: positivo suma al efectivo y negativo lo descuenta.
           const realizedPnl = roundUSD((exit - entryPrice) * quantity * sign);
-          const releasedMargin = roundUSD(
-            Math.max(Number(position.marginReserved || 0), 0)
-          );
 
           const wallet = await getOrCreateWallet(userId, session);
           const balanceBefore = roundUSD(Number(wallet.balanceOwn ?? wallet.balance ?? 0));
+          const marginUsedBefore = roundUSD(Math.max(Number(wallet.marginUsed || 0), 0));
+
+          // Algunas operaciones antiguas no guardaron marginReserved aunque
+          // el margen sí se descontó de la billetera. Recuperar esa reserva
+          // repartiendo el margen no asignado entre las posiciones legacy.
+          const openPositionsBefore = await Position.find({
+            user: userId,
+            status: { $in: ["OPEN", "open", "Open"] },
+          })
+            .session(session)
+            .select("marginReserved entryPrice qty leverage")
+            .lean();
+
+          const storedMarginTotal = roundUSD(openPositionsBefore.reduce(
+            (sum, item) => sum + Math.max(Number(item.marginReserved || 0), 0),
+            0
+          ));
+          const legacyPositions = openPositionsBefore.filter(
+            (item) => !(Number(item.marginReserved) > 0)
+          );
+          const legacyNotionalTotal = legacyPositions.reduce(
+            (sum, item) => sum + Math.max(Number(item.entryPrice || 0) * Number(item.qty || 0), 0),
+            0
+          );
+          const unassignedMargin = roundUSD(Math.max(marginUsedBefore - storedMarginTotal, 0));
+          const storedPositionMargin = Math.max(Number(position.marginReserved || 0), 0);
+          const positionNotional = Math.max(entryPrice * quantity, 0);
+          const fallbackLeverage = Math.max(
+            Number(position.leverage) || Number(wallet.leverageFactor) || 1,
+            1
+          );
+          const legacyShare = legacyNotionalTotal > 0
+            ? unassignedMargin * (positionNotional / legacyNotionalTotal)
+            : 0;
+          const derivedMargin = positionNotional / fallbackLeverage;
+          const requestedMarginRelease = storedPositionMargin > 0
+            ? storedPositionMargin
+            : unassignedMargin > 0
+              ? legacyShare
+              : derivedMargin;
+          const releasedMargin = roundUSD(
+            storedPositionMargin > 0 || marginUsedBefore <= 0
+              ? Math.max(requestedMarginRelease, 0)
+              : Math.min(Math.max(requestedMarginRelease, 0), marginUsedBefore)
+          );
+
           const balanceAfter = roundUSD(
             balanceBefore + releasedMargin + realizedPnl
           );
@@ -361,9 +404,10 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
             .select("marginReserved pnl")
             .lean();
 
-          const remainingMargin = roundUSD(remainingOpenPositions.reduce(
-            (sum, item) => sum + (Number(item.marginReserved) || 0), 0
-          ));
+          // Mantener el total de margen de la billetera y liberar solamente
+          // la reserva de esta operación. Así las posiciones legacy sin campo
+          // marginReserved no hacen que se pierda el margen de las demás.
+          const remainingMargin = roundUSD(Math.max(marginUsedBefore - releasedMargin, 0));
           const openPnl = roundUSD(remainingOpenPositions.reduce(
             (sum, item) => sum + (Number(item.pnl) || 0), 0
           ));
