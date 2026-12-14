@@ -1765,13 +1765,18 @@ if (window.__LEONES_BOOTED__) {
       if (pnlClosedEl) pnlClosedEl.textContent = String(Number(safeAccount.closedTrades ?? 0));
 
       // Resumen compacto bajo el nombre del cliente en la esquina superior derecha.
-      const headerProfit = document.getElementById('headerPnlProfit');
-      const headerLoss = document.getElementById('headerPnlLoss');
-      const headerBalance = document.getElementById('headerCurrentBalance');
+      const inicioProfit = document.getElementById('inicioPnlProfit');
+      const inicioLoss = document.getElementById('inicioPnlLoss');
+      const inicioNet = document.getElementById('inicioPnlNet');
+      const inicioBalance = document.getElementById('inicioPnlBalance');
       const currency = safeAccount.currency || DEFAULT_CURRENCY;
-      if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, currency);
-      if (headerLoss) headerLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, currency) : formatMoney(0, currency);
-      if (headerBalance) headerBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, currency) : '--';
+      if (inicioProfit) inicioProfit.textContent = formatMoney(totalProfit, currency);
+      if (inicioLoss) inicioLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, currency) : formatMoney(0, currency);
+      if (inicioNet) {
+        inicioNet.textContent = formatMoney(netProfitLoss, currency);
+        inicioNet.style.color = netProfitLoss >= 0 ? '#00e889' : '#ff5b65';
+      }
+      if (inicioBalance) inicioBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, currency) : '--';
 
       const privBal = document.getElementById('priv_balance_full');
       if (privBal) privBal.textContent = balance !== null && balance !== undefined ? formatMoney(balance) : '--';
@@ -3132,11 +3137,6 @@ if (resetForm) {
       <div style="text-align:right;display:grid;justify-items:end;gap:3px">
         <div style="font-weight:800;color:var(--gold)" id="privateHeaderName">Usuario</div>
         <div style="font-size:12px;color:var(--muted)">Bienvenido</div>
-        <div id="headerPnlSummary" style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 9px;padding:5px 7px;border-radius:8px;border:1px solid rgba(255,255,255,.09);background:rgba(10,10,10,.94);min-width:185px;text-align:right;box-shadow:0 4px 12px rgba(0,0,0,.2)">
-          <div style="font-size:10px;color:#aeb7b2;white-space:nowrap">Ganancias <strong id="headerPnlProfit" style="display:block;font-size:11px;color:#00e889">--</strong></div>
-          <div style="font-size:10px;color:#aeb7b2;white-space:nowrap">Pérdidas <strong id="headerPnlLoss" style="display:block;font-size:11px;color:#ff5b65">--</strong></div>
-          <div style="grid-column:1/-1;border-top:1px solid rgba(255,255,255,.07);padding-top:3px;font-size:10px;color:#aeb7b2;white-space:nowrap">Saldo disponible <strong id="headerCurrentBalance" style="font-size:11px;color:var(--gold)">--</strong></div>
-        </div>
       </div>
       <div class="avatar" id="privateAvatar">U</div>
       <button class="btn-primary" id="btnLogoutTop" style="padding:8px 10px;margin-left:8px">Salir</button>
@@ -4525,12 +4525,17 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     if (closedEl) closedEl.textContent = String(Number.isFinite(closedTrades) ? closedTrades : closedRows.length);
 
     // Actualizar también el recuadro fijo bajo el nombre, en el encabezado.
-    const headerProfit = document.getElementById('headerPnlProfit');
-    const headerLoss = document.getElementById('headerPnlLoss');
-    const headerBalance = document.getElementById('headerCurrentBalance');
-    const headerCurrency = safeAccount.currency || DEFAULT_CURRENCY;
-    if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, headerCurrency);
-    if (headerLoss) headerLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, headerCurrency) : formatMoney(0, headerCurrency);
+    const inicioProfit = document.getElementById('inicioPnlProfit');
+    const inicioLoss = document.getElementById('inicioPnlLoss');
+    const inicioNet = document.getElementById('inicioPnlNet');
+    const inicioBalance = document.getElementById('inicioPnlBalance');
+    const inicioCurrency = safeAccount.currency || DEFAULT_CURRENCY;
+    if (inicioProfit) inicioProfit.textContent = formatMoney(totalProfit, inicioCurrency);
+    if (inicioLoss) inicioLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, inicioCurrency) : formatMoney(0, inicioCurrency);
+    if (inicioNet) {
+      inicioNet.textContent = formatMoney(netProfitLoss, inicioCurrency);
+      inicioNet.style.color = netProfitLoss >= 0 ? '#00e889' : '#ff5b65';
+    }
 
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
@@ -4565,7 +4570,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     setTextAll(['brokerAccountName', 'brokerAccountNameBottom'], name);
     setTextAll(['brokerAccountEmail', 'brokerAccountEmailBottom'], email);
     setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
-    if (headerBalance) headerBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, headerCurrency) : '--';
+    if (inicioBalance) inicioBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, inicioCurrency) : '--';
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
@@ -6048,7 +6053,19 @@ async function loadPositions() {
               <div style="font-size:18px;font-weight:900;">Inicio</div>
               <div style="opacity:.75;font-size:13px;margin-top:3px;">Resumen en tiempo real</div>
             </div>
-            <span id="brokerUserBadgeBottom" style="padding:8px 10px;border-radius:999px;background:rgba(255,255,255,.05);font-weight:700;">--</span>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:190px;max-width:230px;">
+              <span id="brokerUserBadgeBottom" style="padding:7px 10px;border-radius:999px;background:rgba(255,255,255,.05);font-weight:700;text-align:right;max-width:100%;">--</span>
+              <div id="inicioPnlSummary" style="width:100%;padding:7px 9px;border-radius:9px;border:1px solid rgba(255,255,255,.09);background:linear-gradient(180deg,rgba(22,22,22,.98),rgba(12,12,12,.98));box-shadow:0 5px 14px rgba(0,0,0,.22);display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;text-align:right;">
+                <div style="font-size:10px;color:#aeb7b2;line-height:1.2;">Ganancias<strong id="inicioPnlProfit" style="display:block;margin-top:3px;font-size:11px;color:#00e889;font-weight:800;">--</strong></div>
+                <div style="font-size:10px;color:#aeb7b2;line-height:1.2;">Pérdidas<strong id="inicioPnlLoss" style="display:block;margin-top:3px;font-size:11px;color:#ff5b65;font-weight:800;">--</strong></div>
+                <div style="grid-column:1/-1;border-top:1px solid rgba(255,255,255,.07);padding-top:5px;display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#aeb7b2;">
+                  <span>Resultado neto</span><strong id="inicioPnlNet" style="font-size:11px;color:#fff;">--</strong>
+                </div>
+                <div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#aeb7b2;">
+                  <span>Saldo actualizado</span><strong id="inicioPnlBalance" style="font-size:11px;color:var(--gold);">--</strong>
+                </div>
+              </div>
+            </div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px;">
             <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);"><div style="opacity:.7;font-size:12px;">Saldo</div><div id="brokerBalanceBadgeBottom" style="font-weight:900;margin-top:4px;">--</div></div>
