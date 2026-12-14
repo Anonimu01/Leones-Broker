@@ -728,7 +728,7 @@ async function resolvePriceWithFallback(symbol, body = {}, side = null, action =
 
   const fallback = await fetchPolygonLastPrice(symbol, side, action);
   if (fallback?.price && Number.isFinite(fallback.price) && fallback.price > 0) {
-    safeStorePrice(symbol, fallback.price, fallback.raw || fallback);
+    safeStorePrice(symbol, fallback.price, fallback);
     return fallback.price;
   }
 
