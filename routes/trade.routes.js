@@ -7,14 +7,20 @@ const router = express.Router();
 
 function normalizeSymbol(symbol = "") {
   return String(symbol)
+    .trim()
     .toUpperCase()
-    .replace(/BINANCE:|OANDA:|FOREX:|NASDAQ:|INDEX:|C:|FX:|X:|I:/g, "")
+    .replace(/^(BINANCE:|OANDA:|FOREX:|NASDAQ:|INDEX:|C:|FX:|X:|I:|TVC:)/, "")
     .replace(/[^A-Z0-9]/g, "");
 }
 
 function getLivePriceSafe(symbol, positionSide = null) {
   try {
-    const store = global.priceHandler?.prices;
+    const handler = global.priceHandler;
+    const direct = handler?.getPrice?.(symbol);
+    const directPrice = Number(direct?.price ?? direct);
+    if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
+
+    const store = handler?.prices;
     if (!store) return null;
     const target = normalizeSymbol(symbol);
     const entries = store instanceof Map ? Array.from(store.entries()) : Object.entries(store);
@@ -30,9 +36,9 @@ function getLivePriceSafe(symbol, positionSide = null) {
 
       const side = String(positionSide || "").toUpperCase();
       const executable = side === "BUY"
-        ? (val?.bid ?? val?.raw?.bid)
+        ? (val?.bid ?? val?.raw?.bid ?? val?.raw?.bp)
         : side === "SELL"
-          ? (val?.ask ?? val?.raw?.ask)
+          ? (val?.ask ?? val?.raw?.ask ?? val?.raw?.ap)
           : null;
       const price = Number(executable) || Number(val?.price) || Number(val?.last) || Number(val?.close);
       if (Number.isFinite(price) && price > 0) return price;
@@ -111,10 +117,14 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
+    // El precio del servidor es prioritario; el del navegador solo respalda
+    // símbolos sin cotización cargada en el proveedor del servidor.
+    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side);
     const suppliedPrice = Number(body.price ?? body.currentPrice);
-    const price = Number.isFinite(suppliedPrice) && suppliedPrice > 0
-      ? suppliedPrice
-      : (getLivePriceSafe(position.symbol || body.symbol, position.side) || Number(position.currentPrice));
+    const storedPrice = Number(position.currentPrice);
+    const price = serverQuote ||
+      (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
+      (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
         ok: false,
@@ -125,8 +135,17 @@ router.post("/close", authMiddleware, async (req, res) => {
 
     const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice: price });
     if (!result?.ok) {
-      const status = result?.error === "position_not_found" ? 404 : 409;
-      return res.status(status).json({ ok: false, error: result?.error || "close_failed" });
+      const status = result?.error === "position_not_found"
+        ? 404
+        : result?.retryable
+          ? 503
+          : 409;
+      if (result?.retryable) res.set("Retry-After", "1");
+      return res.status(status).json({
+        ok: false,
+        error: result?.error || "close_failed",
+        retryable: Boolean(result?.retryable),
+      });
     }
     return res.json(result);
   } catch (err) {

@@ -383,6 +383,11 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
           return {
             ok: true,
+            side,
+            entryPrice,
+            closePrice: exit,
+            quantity,
+            qty: quantity,
             pnl: realizedPnl,
             realizedPnl,
             marginReleased: releasedMargin,
