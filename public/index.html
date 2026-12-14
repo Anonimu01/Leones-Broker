@@ -1727,6 +1727,7 @@ if (window.__LEONES_BOOTED__) {
       const email = safeAccount.email || saved.email || '';
 
       const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
+      const mainBalance = safeAccount.balanceOwn ?? safeAccount.mainBalance ?? balance;
       const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
       const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
 
@@ -1740,7 +1741,7 @@ if (window.__LEONES_BOOTED__) {
       if (headerName) headerName.textContent = displayName || 'Cuenta';
 
       const balanceEl = document.getElementById('balanceEl');
-      if (balanceEl) balanceEl.textContent = balance !== null && balance !== undefined ? Number(balance).toLocaleString('es-DO') : '--';
+      if (balanceEl) balanceEl.textContent = mainBalance !== null && mainBalance !== undefined ? Number(mainBalance).toLocaleString('es-DO') : '--';
 
       const equityEl = document.getElementById('equityEl');
       if (equityEl) equityEl.textContent = equity !== null && equity !== undefined ? Number(equity).toLocaleString('es-DO') : '--';
@@ -1776,10 +1777,10 @@ if (window.__LEONES_BOOTED__) {
         inicioNet.textContent = formatMoney(netProfitLoss, currency);
         inicioNet.style.color = netProfitLoss >= 0 ? '#00e889' : '#ff5b65';
       }
-      if (inicioBalance) inicioBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, currency) : '--';
+      if (inicioBalance) inicioBalance.textContent = mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, currency) : '--';
 
       const privBal = document.getElementById('priv_balance_full');
-      if (privBal) privBal.textContent = balance !== null && balance !== undefined ? formatMoney(balance) : '--';
+      if (privBal) privBal.textContent = mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance) : '--';
 
       const privEq = document.getElementById('priv_equity_full');
       if (privEq) privEq.textContent = equity !== null && equity !== undefined ? formatMoney(equity) : '--';
@@ -4540,6 +4541,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
     const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
+    const mainBalance = safeAccount.balanceOwn ?? safeAccount.mainBalance ?? balance;
     const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
     const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
     const lev = effectiveLeverage(getActiveSymbolMeta());
@@ -4562,19 +4564,19 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     ACCOUNT.marginLevel = ACCOUNT.usedMargin > 0 ? (ACCOUNT.equity / ACCOUNT.usedMargin) * 100 : 100;
 
     setTextAll(['brokerUserBadge', 'brokerUserBadgeBottom'], name);
-    setTextAll(['brokerBalanceBadge', 'brokerBalanceBadgeBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
+    setTextAll(['brokerBalanceBadge', 'brokerBalanceBadgeBottom'], mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerLeverageBadge', 'brokerLeverageBadgeBottom'], lev ? `Apalancamiento: 1:${lev}` : 'Apalancamiento: --');
     setTextAll(['brokerOperatingBadge', 'brokerOperatingBadgeBottom'], balance !== null && balance !== undefined ? `Operativo: ${formatMoney(operating, DEFAULT_CURRENCY)}` : 'Operativo: --');
     setTextAll(['brokerMarginBadge', 'brokerMarginBadgeBottom'], marginUsed !== null && marginUsed !== undefined ? `Margen: ${formatMoney(marginUsed, DEFAULT_CURRENCY)}` : 'Margen: --');
 
     setTextAll(['brokerAccountName', 'brokerAccountNameBottom'], name);
     setTextAll(['brokerAccountEmail', 'brokerAccountEmailBottom'], email);
-    setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
-    if (inicioBalance) inicioBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, inicioCurrency) : '--';
+    setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, DEFAULT_CURRENCY) : '--');
+    if (inicioBalance) inicioBalance.textContent = mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, inicioCurrency) : '--';
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
-    setTextAll(['brokerAccountOperating', 'brokerAccountOperatingBottom'], balance !== null && balance !== undefined ? formatMoney(operating, DEFAULT_CURRENCY) : '--');
+    setTextAll(['brokerAccountOperating', 'brokerAccountOperatingBottom'], availableBalance !== null && availableBalance !== undefined ? formatMoney(operating, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountMargin', 'brokerAccountMarginBottom'], marginUsed !== null && marginUsed !== undefined ? formatMoney(marginUsed, DEFAULT_CURRENCY) : '--');
 
     const welcomeSelectors = [
@@ -4944,11 +4946,12 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   function renderAccountUI() {
     const account = state.account || {};
     const name = getAccountNameSource(account);
-    const balance = account.balance ?? account.bal ?? account.walletBalance ?? account.deposit ?? account.funds ?? ACCOUNT.balance;
+    const availableBalance = account.availableBalance ?? account.freeMargin ?? account.balance ?? account.bal ?? account.walletBalance ?? ACCOUNT.balance;
+    const balance = account.balanceOwn ?? account.mainBalance ?? availableBalance;
     const equity = account.equity ?? account.totalEquity ?? ACCOUNT.equity;
     const pnl = account.pnl ?? account.profitLoss ?? account.unrealizedPnl ?? 0;
     const lev = effectiveLeverage(getActiveSymbolMeta());
-    const operating = calcOperatingPower(Number(balance || 0), lev || 1);
+    const operating = calcOperatingPower(Number(availableBalance || 0), lev || 1);
     const marginUsed = account.marginUsed ?? account.margin ?? account.usedMargin ?? ACCOUNT.usedMargin;
 
     setTextAll(['brokerAccountName', 'brokerAccountNameBottom'], name);
@@ -6062,7 +6065,7 @@ async function loadPositions() {
                   <span>Resultado neto</span><strong id="inicioPnlNet" style="font-size:11px;color:#fff;">--</strong>
                 </div>
                 <div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#aeb7b2;">
-                  <span>Saldo actualizado</span><strong id="inicioPnlBalance" style="font-size:11px;color:var(--gold);">--</strong>
+                  <span>Saldo principal</span><strong id="inicioPnlBalance" style="font-size:11px;color:var(--gold);">--</strong>
                 </div>
               </div>
             </div>
