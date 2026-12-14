@@ -2465,6 +2465,16 @@ function safeStorePrice(symbol, price, rawData = null) {
 
   global.priceCache = global.priceCache || {};
   global.priceCache[clean] = numeric;
+
+  // Emitir la cotización al navegador con bid/ask y timestamp originales.
+  // El frontend usa esta hora para impedir cierres con precios desactualizados.
+  try {
+    io.emit("price", payload);
+    io.emit("price_update", payload);
+  } catch (socketError) {
+    console.warn("No se pudo emitir la cotización al navegador:", socketError?.message || socketError);
+  }
+
   console.log("📥 PRICE UPDATE:", clean, numeric);
   return true;
 }
