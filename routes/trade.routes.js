@@ -16,7 +16,16 @@ function normalizeSymbol(symbol = "") {
 function getLivePriceSafe(symbol, positionSide = null) {
   try {
     const handler = global.priceHandler;
+    const executable = Number(global.getExecutablePriceForSymbol?.(symbol, positionSide, "open"));
+    if (Number.isFinite(executable) && executable > 0) return executable;
+
     const direct = handler?.getPrice?.(symbol);
+    const bid = Number(direct?.bid ?? direct?.raw?.b ?? direct?.raw?.bp);
+    const ask = Number(direct?.ask ?? direct?.raw?.a ?? direct?.raw?.ap);
+    const sideName = String(positionSide || "").toUpperCase();
+    const sidePrice = sideName === "BUY" ? ask : sideName === "SELL" ? bid : null;
+    if (Number.isFinite(sidePrice) && sidePrice > 0) return sidePrice;
+
     const directPrice = Number(direct?.price ?? direct);
     if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
 
@@ -84,9 +93,9 @@ router.post("/open", authMiddleware, async (req, res) => {
       return res.status(400).json({ ok: false, error: "datos_invalidos" });
     }
 
-    let price = Number(body.price);
-    if (!Number.isFinite(price) || price <= 0) price = getLivePriceSafe(symbol);
-    if (!Number.isFinite(price) || price <= 0) {
+    let price = await global.resolveLivePrice?.(symbol, {}, side, "open");
+    if (!Number.isFinite(Number(price)) || Number(price) <= 0) price = getLivePriceSafe(symbol, side);
+    if (!Number.isFinite(Number(price)) || Number(price) <= 0) {
       return res.status(409).json({
         ok: false,
         error: "live_quote_unavailable",
@@ -136,10 +145,11 @@ router.post("/close", authMiddleware, async (req, res) => {
 
     // El precio del servidor es prioritario; el del navegador solo respalda
     // símbolos sin cotización cargada en el proveedor del servidor.
-    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side);
+    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side) ||
+      await global.resolveLivePrice?.(position.symbol || body.symbol, {}, position.side, "close");
     const suppliedPrice = body.priceSource === "last-known" ? null : Number(body.price ?? body.currentPrice);
     const storedPrice = getFreshStoredPrice(position);
-    const price = serverQuote ||
+    const price = Number(serverQuote) > 0 ? Number(serverQuote) :
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
       storedPrice;
     if (!Number.isFinite(price) || price <= 0) {
