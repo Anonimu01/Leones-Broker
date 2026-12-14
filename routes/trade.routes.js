@@ -55,7 +55,7 @@ router.post("/open", authMiddleware, async (req, res) => {
     const symbol = body.symbol;
     // Aceptar los nombres enviados por las distintas interfaces del broker.
     const qty = Number(body.quantity ?? body.qty ?? body.positionSize ?? body.amount);
-    const side = body.side;
+    const side = body.side ?? body.direction;
 
     if (!symbol || !qty || !side) {
       return res.status(400).json({ ok: false, error: "datos_invalidos" });
@@ -63,12 +63,22 @@ router.post("/open", authMiddleware, async (req, res) => {
 
     let price = Number(body.price);
     if (!Number.isFinite(price) || price <= 0) price = getLivePriceSafe(symbol);
-    if (!Number.isFinite(price) || price <= 0) price = 100 + Math.random();
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No hay una cotización válida para abrir esta operación.",
+      });
+    }
 
     const result = await openTrade({
       user,
       order: { symbol: normalizeSymbol(symbol), side, type: "MARKET", quantity: qty, price },
     });
+    if (!result?.ok) {
+      const status = result?.error === "insufficient_balance" ? 400 : 409;
+      return res.status(status).json(result);
+    }
     return res.json(result);
   } catch (err) {
     console.error("OPEN ERROR:", err);
@@ -113,7 +123,7 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    const result = await closeTrade({ user, positionId: position._id, closePrice: price });
+    const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice: price });
     if (!result?.ok) {
       const status = result?.error === "position_not_found" ? 404 : 409;
       return res.status(status).json({ ok: false, error: result?.error || "close_failed" });

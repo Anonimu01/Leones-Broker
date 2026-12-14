@@ -47,10 +47,13 @@ router.post("/close", authMiddleware, async (req, res) => {
   try {
     const user = req.user;
     const userId = getUserId(user);
-    const { positionId, symbol, price } = req.body || {};
+    const body = req.body || {};
+    const positionId = body.positionId || body.id || body.tradeId;
+    const symbol = body.symbol;
+    const price = body.price;
 
     if (!userId) return res.status(401).json({ ok: false, error: "unauthorized" });
-    if (!positionId) {
+    if (!positionId || typeof positionId !== "string" && typeof positionId !== "object") {
       return res.status(400).json({ ok: false, error: "positionId requerido" });
     }
 
@@ -70,6 +73,9 @@ router.post("/close", authMiddleware, async (req, res) => {
     if (!position || String(ownerId) !== String(userId)) {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
+    if (String(position.status || "").toUpperCase() !== "OPEN") {
+      return res.status(409).json({ ok: false, error: "position_not_open" });
+    }
 
     const suppliedPrice = Number(price);
     const closePrice = Number.isFinite(suppliedPrice) && suppliedPrice > 0
@@ -84,7 +90,7 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    const result = await closeTrade({ user, positionId: position._id, closePrice });
+    const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice });
     if (!result?.ok) {
       const status = result?.error === "position_not_found" ? 404 : 409;
       return res.status(status).json({ ok: false, error: result?.error || "close_failed" });
@@ -109,7 +115,7 @@ router.post("/close-all", authMiddleware, async (req, res) => {
         results.push({ ok: false, positionId: String(pos._id), error: "live_quote_unavailable" });
         continue;
       }
-      results.push(await closeTrade({ user: req.user, positionId: pos._id, closePrice: price }));
+      results.push(await closeTrade({ user: { _id: userId }, positionId: pos._id, closePrice: price }));
     }
 
     return res.json({ ok: results.every((item) => item?.ok), results });

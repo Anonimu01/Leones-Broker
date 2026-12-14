@@ -2343,7 +2343,7 @@ if (window.__LEONES_BOOTED__) {
     try {
       if (!getSavedToken()) return null;
 
-      const endpoints = ['/account', '/me', '/profile', '/api/account', '/api/me', '/api/profile'];
+      const endpoints = ['/wallet/me', '/account/profile', '/account/balance', '/me', '/profile'];
       let data = null;
 
       for (const ep of endpoints) {
@@ -3851,11 +3851,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   const warn = (...a) => { try { console.warn('[BROKER-EXT2-REAL]', ...a); } catch (e) {} };
 
   let ACCOUNT = {
-    balance: 1000,
-    equity: 1000,
+    balance: 0,
+    equity: 0,
     usedMargin: 0,
-    freeMargin: 1000,
-    marginLevel: 100
+    freeMargin: 0,
+    marginLevel: 0
   };
 
   let OPEN_TRADES = [];
@@ -5466,7 +5466,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   }
 
   async function closePosition(position = {}) {
-  const pid = position?.id || position?._id || position?.positionId || position?.tradeId || null;
+  const pid = position?.raw?._id || position?._id || position?.positionId || position?.tradeId || position?.id || null;
   const symbol = position?.symbol || state.activeSymbol || TR.activeSymbol || null;
 
   if (!pid) {
@@ -5526,22 +5526,36 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     const priceVal = getOrderPrice();
 
     if (!meta) throw new Error('Selecciona un símbolo antes de operar');
-    if (!size || size <= 0) throw new Error('Escribe un monto válido');
+    if (!Number.isFinite(size) || size <= 0) throw new Error('Escribe un monto válido');
 
-    if (String(orderType) !== 'Market' && (!Number.isFinite(priceVal) || priceVal <= 0)) {
-      throw new Error('Debes colocar un precio para este tipo de orden');
+    const quotePrice = Number(
+      orderType !== 'Market' && Number.isFinite(priceVal) && priceVal > 0
+        ? priceVal
+        : (currentQuote(meta.symbol)?.price ?? TR.symbolPrices?.[meta.symbol]?.price ?? 0)
+    );
+    if (!Number.isFinite(quotePrice) || quotePrice <= 0) {
+      throw new Error('No hay una cotización válida para calcular la operación.');
     }
 
-    const balance = Number(ACCOUNT.balance || state.account?.balance || state.account?.bal || state.account?.walletBalance || state.account?.funds || NaN);
-    const operatingPower = isFinite(balance) ? calcOperatingPower(balance, lev) : NaN;
-    const marginInfo = calculateMargin(size, lev, currentQuote(meta.symbol)?.price ?? TR.symbolPrices?.[meta.symbol]?.price ?? 0);
-
-    if (isFinite(operatingPower) && operatingPower > 0 && size > operatingPower) {
-      throw new Error('No hay capacidad operativa suficiente para esta operación');
+    // El campo de la pantalla es el importe en dinero. Convertirlo a unidades
+    // una sola vez para que el servidor valide el mismo importe que el usuario pidió.
+    const quantity = Math.floor((size / quotePrice) * 1e8) / 1e8;
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error('El monto es demasiado pequeño para este activo.');
     }
 
-    if (isFinite(balance) && balance > 0 && marginInfo.requiredMargin > balance) {
-      throw new Error('Margen insuficiente para esta operación');
+    const balance = Number(
+      state.account?.availableBalance ??
+      state.account?.freeMargin ??
+      state.account?.balance ??
+      state.account?.balanceOwn ??
+      ACCOUNT.balance
+    );
+    if (!Number.isFinite(balance)) {
+      throw new Error('No se pudo verificar el saldo de la cuenta. Actualiza la billetera.');
+    }
+    if (size > balance) {
+      throw new Error('Saldo insuficiente: el importe solicitado supera tu saldo disponible.');
     }
 
     const payload = {
@@ -5549,61 +5563,52 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       tvSymbol: meta.tvSymbol || meta.symbol,
       side,
       direction: side,
-      qty: size,
+      qty: quantity,
+      quantity,
       amount: size,
-      positionSize: size,
+      positionSize: quantity,
       notional: size,
       leverage: lev,
       type: orderType,
       orderType,
-      price: Number.isFinite(priceVal) && priceVal > 0 ? priceVal : undefined
+      price: quotePrice
+    };
+
+    const ensureAccepted = (result) => {
+      if (!result || result.ok === false || result.success === false || result.error) {
+        throw new Error(result?.message || (
+          result?.error === 'insufficient_balance'
+            ? 'Saldo insuficiente para abrir esta operación.'
+            : result?.error || 'El servidor rechazó la operación.'
+        ));
+      }
+      return result;
     };
 
     if (typeof NS.placeOrder === 'function') {
-      const res = await NS.placeOrder({
-        symbol: meta.symbol,
-        tvSymbol: meta.tvSymbol || meta.symbol,
-        side,
-        direction: side,
-        qty: size,
-        amount: size,
-        positionSize: size,
-        notional: size,
-        leverage: lev,
-        type: orderType,
-        orderType,
-        price: Number.isFinite(priceVal) && priceVal > 0 ? priceVal : undefined
-      });
-      const account = extractAccountSource(res || {});
+      const result = ensureAccepted(await NS.placeOrder(payload));
+      const account = extractAccountSource(result);
       if (account && Object.keys(account).length) syncAccountView(account);
       await requestBackendRefresh().catch(() => {});
-      return res;
+      return result;
     }
 
     if (typeof window.placeBrokerOrder === 'function') {
-      const res = await window.placeBrokerOrder(payload);
-      const account = extractAccountSource(res || {});
+      const result = ensureAccepted(await window.placeBrokerOrder(payload));
+      const account = extractAccountSource(result);
       if (account && Object.keys(account).length) syncAccountView(account);
       await requestBackendRefresh().catch(() => {});
-      return res;
+      return result;
     }
 
-    const candidates = ['/trade/place', '/api/trade/place', '/orders', '/api/orders', '/trade/open', '/api/trade/open'];
-    let res = null;
-    for (const ep of candidates) {
-      try {
-        res = await apiFetch(ep, { method: 'POST', body: JSON.stringify(payload) });
-        if (res) break;
-      } catch (e) {}
-    }
-
-    if (!res) throw new Error('No se pudo enviar la orden');
-
-    const account = extractAccountSource(res || {});
+    const result = ensureAccepted(await apiFetch('/trade/open', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }));
+    const account = extractAccountSource(result);
     if (account && Object.keys(account).length) syncAccountView(account);
-
     await requestBackendRefresh().catch(() => {});
-    return res;
+    return result;
   }
 
   async function loadRealMarkets() {
@@ -5784,7 +5789,7 @@ async function loadPositions() {
           const pnl = Number.isFinite(Number(pnlRaw)) ? Number(pnlRaw) : 0;
 
           return {
-            id: p.id || p._id || p.positionId || p.tradeId || null,
+            id: p._id || p.id || p.positionId || p.tradeId || null,
             symbol,
             side,
             qty,

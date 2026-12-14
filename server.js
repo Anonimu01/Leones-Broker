@@ -753,7 +753,7 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   // El margen reservado ya pertenece al balance; no se suma al patrimonio.
   const equity = balanceOwn + marginUsed + pnl + credit;
   const displayedBalance = balanceOwn + pnl;
-  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
+  const freeMargin = Math.max(balanceOwn + pnl, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
     balance: displayedBalance,
@@ -1026,10 +1026,35 @@ async function syncLivePnLForSymbol(symbol) {
     const updateTime = new Date();
     for (const pos of matchedRows) {
       const livePnl = computePositionPnl(pos, currentPrice);
-      await Position.updateOne({ _id: pos._id }, { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }).catch(() => null);
+      await Position.updateOne(
+        { _id: pos._id },
+        { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }
+      ).catch(() => null);
     }
+
     const userIds = [...new Set(matchedRows.map((p) => String(p.user)))];
     for (const userId of userIds) {
+      const openRows = await Position.find({
+        user: userId,
+        status: { $in: ["OPEN", "open", "Open"] },
+      }).select("side entryPrice currentPrice qty").lean();
+      const totalOpenPnl = openRows.reduce(
+        (sum, position) => sum + computePositionPnl(position, position.currentPrice),
+        0
+      );
+
+      const wallet = await Wallet.findOne({ user: userId });
+      if (wallet) {
+        wallet.pnl = Number(totalOpenPnl.toFixed(2));
+        wallet.equityReported = Number((
+          Number(wallet.balanceOwn || 0) +
+          Number(wallet.marginUsed || 0) +
+          Number(wallet.credit || 0) +
+          totalOpenPnl
+        ).toFixed(2));
+        await wallet.save();
+      }
+
       const user = await User.findById(userId);
       if (!user) continue;
       const account = await safeBuildAccountForUser(user);
@@ -2088,37 +2113,33 @@ app.post("/api/trade/open", async (req, res) => {
     let price =
       Number(body.price) ||
       Number(body.entryPrice) ||
-      getSimulatedPrice(symbol);
+      getCurrentPriceForSymbol(symbol);
 
     if (!Number.isFinite(price) || price <= 0) {
-      price = getSimulatedPrice(symbol);
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No hay una cotización válida para abrir esta operación.",
+      });
     }
 
     // =========================
-    // ACCOUNT + MARGIN
+    // ACCOUNT + LIVE P/L
     // =========================
-    const equity = balanceOwn + credit;
-    const freeMargin = Math.max(balanceOwn + credit, 0);
+    const currentOpenPositions = await Position.find({
+      user: user._id,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).select("side entryPrice currentPrice qty").lean();
 
-    // =========================
-    // AUTO LOT SYSTEM
-    // =========================
-    const riskPerTrade = equity * 0.05;
-    const marginPerUnit = price / leverage;
+    const openPnl = currentOpenPositions.reduce(
+      (sum, position) => sum + computePositionPnl(position, position.currentPrice),
+      0
+    );
+    const availableBalance = Math.max(balanceOwn + openPnl, 0);
 
-    let maxQty = marginPerUnit > 0 ? riskPerTrade / marginPerUnit : 0.01;
-    maxQty = Math.max(maxQty, 0.01);
-
-    // qty ya llega expresada en unidades del activo. No convertirla a
-    // lotes fijos (0.01 / 0.1 / 1), porque eso cambia el dinero solicitado.
-    // Se conserva el límite de riesgo existente, con precisión suficiente
-    // para activos de precio alto y cantidades fraccionarias.
-    if (qty > maxQty) {
-      qty = Number(maxQty.toFixed(8));
-    } else {
-      qty = Number(qty.toFixed(8));
-    }
-
+    // El campo del formulario representa el importe solicitado. No reducir
+    // silenciosamente la cantidad: se acepta completa o se rechaza completa.
+    qty = Number(qty.toFixed(8));
     if (!Number.isFinite(qty) || qty <= 0) {
       return res.status(400).json({
         ok: false,
@@ -2127,36 +2148,20 @@ app.post("/api/trade/open", async (req, res) => {
       });
     }
 
-    // =========================
-    // RISK CALCULATION
-    // =========================
-    const notional = qty * price;
-    const requiredMargin = notional / leverage;
-    const buyingPower = freeMargin * leverage;
+    const notional = Number((qty * price).toFixed(2));
+    const requiredMargin = Number((notional / leverage).toFixed(2));
 
-    // =========================
-    // 🔒 VALIDACIÓN REAL (CRÍTICA)
-    // =========================
-
-    // 1. NO hay margen libre suficiente
-    if (requiredMargin > freeMargin) {
+    // La operación no puede superar el saldo disponible, aunque la cuenta
+    // tenga apalancamiento. Las pérdidas flotantes reducen este saldo y las
+    // ganancias flotantes lo aumentan.
+    if (notional > availableBalance) {
       return res.status(400).json({
         ok: false,
-        error: "insufficient_margin",
-        message: "No tienes margen suficiente para abrir esta operación",
+        error: "insufficient_balance",
+        message: "El importe de la operación supera el saldo disponible.",
+        requestedAmount: notional,
+        availableBalance: Number(availableBalance.toFixed(2)),
         requiredMargin,
-        freeMargin,
-      });
-    }
-
-    // 2. Apalancamiento no alcanza
-    if (notional > buyingPower) {
-      return res.status(400).json({
-        ok: false,
-        error: "insufficient_leverage",
-        message: "El apalancamiento no es suficiente para esta operación",
-        buyingPower,
-        notional,
       });
     }
 
@@ -2190,18 +2195,30 @@ app.post("/api/trade/open", async (req, res) => {
         const cashBefore = Number(txWallet.balanceOwn ?? txWallet.balance ?? txUser.balance ?? 0) || 0;
         const creditNow = Number(txWallet.credit ?? 0) || 0;
         const marginBefore = Number(txWallet.marginUsed ?? 0) || 0;
-        const freeBefore = Math.max(cashBefore + creditNow, 0);
+        const txOpenPositions = await Position.find({
+          user: txUser._id,
+          status: { $in: ["OPEN", "open", "Open"] },
+        }).session(session).select("side entryPrice currentPrice qty").lean();
+        const txOpenPnl = txOpenPositions.reduce(
+          (sum, position) => sum + computePositionPnl(position, position.currentPrice),
+          0
+        );
+        const availableBefore = Math.max(cashBefore + txOpenPnl, 0);
 
-        if (requiredMargin > freeBefore || cashBefore < requiredMargin) {
+        if (notional > availableBefore) {
           const error = new Error("insufficient_balance");
           error.code = "insufficient_balance";
           error.balanceOwn = cashBefore;
+          error.availableBalance = availableBefore;
+          error.requiredAmount = notional;
+          error.requiredMargin = requiredMargin;
           throw error;
         }
 
         txWallet.balanceOwn = Math.round((cashBefore - requiredMargin) * 100) / 100;
         txWallet.marginUsed = Math.round((marginBefore + requiredMargin) * 100) / 100;
-        txWallet.equityReported = txWallet.balanceOwn + txWallet.marginUsed + creditNow;
+        txWallet.pnl = Number(txOpenPnl.toFixed(2));
+        txWallet.equityReported = Number((txWallet.balanceOwn + txWallet.marginUsed + creditNow + txOpenPnl).toFixed(2));
         txWallet.updatedAt = new Date();
         await txWallet.save({ session });
 
@@ -2217,6 +2234,8 @@ app.post("/api/trade/open", async (req, res) => {
           currentPrice: price,
           marginReserved: requiredMargin,
           leverage,
+          pnl: 0,
+          unrealizedPnl: 0,
           status: "OPEN",
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -2243,7 +2262,6 @@ app.post("/api/trade/open", async (req, res) => {
       ok: true,
       msg: "OPENED",
       position,
-      autoLot: true,
       wallet: account.wallet,
       account: account.account,
     });
@@ -2253,8 +2271,10 @@ app.post("/api/trade/open", async (req, res) => {
       return res.status(400).json({
         ok: false,
         error: "insufficient_balance",
-        message: "El saldo disponible no cubre el margen requerido.",
-        requiredMargin,
+        message: "El importe de la operación supera el saldo disponible.",
+        requiredAmount: err?.requiredAmount,
+        availableBalance: err?.availableBalance,
+        requiredMargin: err?.requiredMargin,
         balanceOwn: err?.balanceOwn,
       });
     }
