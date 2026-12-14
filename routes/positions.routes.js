@@ -81,7 +81,18 @@ router.post("/close", authMiddleware, async (req, res) => {
     if (!position || String(ownerId) !== String(userId)) {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
-    if (String(position.status || "").toUpperCase() !== "OPEN") {
+    const positionStatus = String(position.status || "").toUpperCase();
+    if (positionStatus === "CLOSED") {
+      const previousClosePrice = Number(position.closePrice ?? position.currentPrice ?? position.entryPrice);
+      const alreadyClosed = await closeTrade({
+        user: { _id: userId },
+        positionId: position._id,
+        closePrice: previousClosePrice,
+      });
+      if (alreadyClosed?.ok) return res.json(alreadyClosed);
+      return res.status(409).json({ ok: false, error: alreadyClosed?.error || "position_not_open" });
+    }
+    if (positionStatus !== "OPEN") {
       return res.status(409).json({ ok: false, error: "position_not_open" });
     }
 
@@ -109,7 +120,7 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(409).json({
         ok: false,
         error: "live_quote_unavailable",
-        message: "No hay una cotización real disponible para cerrar esta posición. Comprueba el acceso de datos Forex del proveedor."
+        message: "No hay un precio disponible para cerrar esta operación. Actualiza el mercado e inténtalo otra vez."
       });
     }
 
