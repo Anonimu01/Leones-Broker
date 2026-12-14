@@ -1,6 +1,7 @@
 // Aviso de margen al 30% y liquidación total al 10%.
 import Wallet from "../models/wallet.model.js";
 import Position from "../models/position.model.js";
+import { closeTrade } from "../controllers/trade.controller.js";
 
 let _intervalId = null;
 let _running = false;
@@ -39,31 +40,25 @@ export const startRiskWatcher = ({ intervalMs = 5000, alertThreshold = 30, close
           wallet.marginLevel = Number.isFinite(marginLevel) ? marginLevel : 0;
 
           if (positions.length && Number.isFinite(marginLevel) && marginLevel <= closeThreshold) {
-            console.warn(`[RISK JOB] liquidación user=${wallet.user}, margen=${marginLevel.toFixed(2)}%`);
+            console.warn(`[RISK JOB] liquidación solicitada user=${wallet.user}, margen=${marginLevel.toFixed(2)}%`);
             for (const pos of positions) {
-              // Liquidar con el último precio simulado persistido, sin inventar cotizaciones.
-              const closePrice = Number(pos.currentPrice ?? pos.entryPrice ?? 0);
-              const entry = Number(pos.entryPrice ?? 0);
-              const qty = Number(pos.qty ?? pos.quantity ?? 0);
-              const side = String(pos.side || pos.direction || "").toUpperCase();
-              const realized = (closePrice - entry) * qty * (side === "SELL" || side === "SHORT" ? -1 : 1);
-              wallet.balanceOwn = (Number(wallet.balanceOwn ?? wallet.balance ?? 0) || 0) + realized;
-              wallet.balance = wallet.balanceOwn;
-              wallet.marginUsed = Math.max(0, (Number(wallet.marginUsed) || 0) - (Number(pos.marginReserved) || 0));
-              pos.status = "CLOSED";
-              pos.currentPrice = closePrice;
-              pos.closePrice = closePrice;
-              pos.realizedPnl = realized;
-              pos.pnl = realized;
-              pos.unrealizedPnl = 0;
-              pos.closedAt = new Date();
-              pos.updatedAt = new Date();
-              await pos.save();
+              const closePrice = Number(pos.currentPrice);
+              if (!Number.isFinite(closePrice) || closePrice <= 0) {
+                console.error(`[RISK JOB] no se liquida ${pos._id}: cotización actual no disponible`);
+                continue;
+              }
+              const result = await closeTrade({
+                user: { _id: wallet.user },
+                positionId: pos._id,
+                closePrice,
+              });
+              if (!result?.ok) {
+                console.error("[RISK JOB] cierre rechazado", pos._id, result?.error);
+              }
             }
-            const finalEquity = (Number(wallet.balanceOwn) || 0) + credit;
-            wallet.equity = finalEquity;
-            wallet.freeMargin = Math.max(finalEquity - Math.max(Number(wallet.marginUsed) || 0, 0), 0);
-            wallet.marginLevel = Number(wallet.marginUsed) > 0 ? finalEquity / Number(wallet.marginUsed) * 100 : 0;
+            // closeTrade es el único camino de liquidación y actualiza saldo/margen
+            // dentro de una transacción; no guardar aquí una cartera obsoleta.
+            continue;
           }
           wallet.updatedAt = new Date();
           await wallet.save();
