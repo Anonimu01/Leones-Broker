@@ -48,6 +48,7 @@ export const getMyWallet = async (req, res) => {
       balanceOwn: wallet.balanceOwn,
       credit: wallet.credit,
       marginUsed: wallet.marginUsed,
+      freeMargin,
       leverageFactor: wallet.leverageFactor,
       pnl: unreal,
       equity,
