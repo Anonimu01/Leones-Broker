@@ -4966,12 +4966,13 @@ function initChart(widget) {
     console.warn("initChart error:", e);
   }
 }
-async function openTradingView(meta, containerId = 'tv_chart_container') {
+async function openTradingView(meta, containerId = 'tv_chart_container', options = {}) {
   const resolved = meta || getActiveSymbolMeta();
   if (!resolved) throw new Error('No hay símbolos reales para graficar');
 
   const symbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
   if (!symbol) throw new Error('El símbolo no es válido');
+  const displayOnly = options.displayOnly === true;
 
   const container = document.getElementById(containerId);
   if (!container) throw new Error('No existe el contenedor del gráfico');
@@ -4979,19 +4980,18 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
   container.innerHTML = '';
   await ensureTradingViewScript();
 
-  // 🌐 RESET GLOBALS
-  window.tvSymbol = null;
-  window.tvPrice = null;
+  // El gráfico inicial AUD/USD es solo visual: no altera el símbolo ni el precio de las órdenes.
+  if (!displayOnly) {
+    window.tvSymbol = null;
+    window.tvPrice = null;
+  }
 
-  // 🔥 SI EXISTE TU INIT PERSONALIZADO
   if (typeof window.initTradingWidget === 'function') {
     try {
       const widget = window.initTradingWidget(symbol, containerId);
-
-      // 🔥 CONECTAR SYNC
-      if (widget) connectTradingView(widget);
-
+      if (widget && !displayOnly) connectTradingView(widget);
       state.lastChartSymbol = symbol;
+      if (!displayOnly) window.selectedSymbol = symbol;
       return symbol;
     } catch (e) {
       warn('window.initTradingWidget failed', e);
@@ -5002,7 +5002,6 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
     throw new Error('TradingView no está disponible');
   }
 
-  // 🔥 CREAR WIDGET
   const widget = new TradingView.widget({
     autosize: true,
     symbol,
@@ -5019,13 +5018,11 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
     save_image: false
   });
 
-  // 🔥 🔥 🔥 CLAVE: CONECTAR TRADINGVIEW
-  connectTradingView(widget);
+  // El gráfico de referencia no publica sus cambios en las variables usadas por las órdenes.
+  if (!displayOnly) connectTradingView(widget);
 
   state.lastChartSymbol = symbol;
-
-  // 🔥 GUARDAR TAMBIÉN COMO FALLBACK GLOBAL
-  window.selectedSymbol = symbol;
+  if (!displayOnly) window.selectedSymbol = symbol;
 
   return symbol;
 }
@@ -6514,9 +6511,11 @@ async function loadPositions() {
       renderSymbolDetails(meta);
       renderBottomPanels();
 
-      if (!state.lastChartSymbol || state.lastChartSymbol !== meta.tvSymbol) {
-        await openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
+      if (!state.lastChartSymbol) {
+        const initialChartMeta = { ...meta, tvSymbol: 'OANDA:AUDUSD' };
+        await openTradingView(initialChartMeta, 'tv_chart_container', { displayOnly: true })
+          .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+        await openTradingView(initialChartMeta, 'tv_chart_container_bottom', { displayOnly: true }).catch(() => {});
       }
 
       requestRealtimeForSymbol(meta);
