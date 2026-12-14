@@ -2049,11 +2049,23 @@ app.post("/api/trade/open", async (req, res) => {
       });
     }
 
-    const side = normalizeSide(body.side);
+    const side = normalizeSide(body.side ?? body.direction);
     let qty = normalizeQty(body);
 
     if (!side || !qty) {
-      return res.status(400).json({ ok: false, error: "invalid_params" });
+      return res.status(400).json({ ok: false, error: "invalid_params", message: "BUY/SELL y una cantidad válida son obligatorios." });
+    }
+
+    // Evita que un doble clic abra dos posiciones iguales; libera ambos bloqueos al terminar.
+    const candidateLockKey = makeOpenLockKey(user._id, symbol, side, qty);
+    if (!withOpenLock(candidateLockKey)) {
+      return res.status(409).json({ ok: false, error: "duplicate_order", message: "La orden ya se está procesando." });
+    }
+    lockKey = candidateLockKey;
+    if (!withActiveOrder(lockKey)) {
+      releaseOpenLock(lockKey);
+      lockKey = null;
+      return res.status(409).json({ ok: false, error: "duplicate_order", message: "La orden ya se está procesando." });
     }
 
     const wallet = await getWalletDocForUser(user._id);
