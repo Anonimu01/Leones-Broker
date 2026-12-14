@@ -740,6 +740,7 @@ async function getWalletDocForUser(userId, session = null) {
       balance: Number(userDoc?.balance ?? 0) || 0,
       credit: Number(userDoc?.credit ?? 0) || 0,
       marginUsed: 0,
+      marginMovedToReserve: 0,
       leverageFactor: Number(userDoc?.leverage ?? 1) || 1,
       equity: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
       freeMargin: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
@@ -751,14 +752,15 @@ async function getWalletDocForUser(userId, session = null) {
   return wallet;
 }
 
-function normalizeWalletSnapshot(wallet, openPnl = 0) {
+function normalizeWalletSnapshot(wallet, openPnl = 0, marginMovedToReserve = 0) {
   const balanceOwn = Number(wallet?.balanceOwn ?? wallet?.balance ?? 0) || 0;
   const credit = Number(wallet?.credit ?? 0) || 0;
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
+  const movedMargin = Math.max(Number(marginMovedToReserve ?? wallet?.marginMovedToReserve ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
-  // El saldo principal ya descuenta el margen reservado; el margen sigue
-  // formando parte del patrimonio y se libera al cerrar la posición.
-  const equity = balanceOwn + marginUsed + pnl + credit;
+  // Solo se suma al patrimonio el margen que realmente salió del saldo/crédito.
+  // Las posiciones antiguas conservan su balance histórico sin doble contabilización.
+  const equity = balanceOwn + movedMargin + pnl + credit;
   const freeMargin = Math.max(equity - marginUsed, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
@@ -767,6 +769,7 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
     credit,
     equity,
     marginUsed,
+    marginMovedToReserve: movedMargin,
     freeMargin,
     availableBalance: freeMargin,
     marginLevel,
@@ -858,7 +861,14 @@ async function buildAccountForUser(userDoc) {
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
   const openPnl = (openPositions || []).reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0);
-  const normalizedWallet = normalizeWalletSnapshot(walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance } : { balanceOwn: balance, balance }, openPnl);
+  const marginMovedToReserve = (openPositions || []).reduce((sum, p) => (
+    sum + (Number(p.marginReservedOwn ?? 0) || 0) + (Number(p.marginReservedCredit ?? 0) || 0)
+  ), 0);
+  const normalizedWallet = normalizeWalletSnapshot(
+    walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance, marginMovedToReserve } : { balanceOwn: balance, balance, marginMovedToReserve },
+    openPnl,
+    marginMovedToReserve
+  );
 
   return {
     account: {
@@ -1062,8 +1072,10 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const reservedOwn = Number(position.marginReservedOwn ?? 0) || 0;
   const reservedCredit = Number(position.marginReservedCredit ?? 0) || 0;
   const marginUsedBefore = Number(wallet.marginUsed ?? 0) || 0;
+  const movedMarginBefore = Number(wallet.marginMovedToReserve ?? 0) || 0;
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
+  wallet.marginMovedToReserve = Math.max(movedMarginBefore - reservedOwn - reservedCredit, 0);
   // Solo se devuelve el margen que esta posición realmente descontó.
   // Las posiciones antiguas sin estos campos no reciben un crédito duplicado.
   wallet.balanceOwn = balanceBefore + reservedOwn + realizedPnl;
@@ -2100,7 +2112,15 @@ app.post("/api/trade/open", async (req, res) => {
       let price = Number(body.price) || Number(body.entryPrice) || getSimulatedPrice(symbol);
       if (!Number.isFinite(price) || price <= 0) price = getSimulatedPrice(symbol);
 
-      const equity = balanceOwn + marginUsed + credit;
+      const existingPositions = await Position.find({
+        user: user._id,
+        status: { $in: ["OPEN", "open", "Open"] },
+      }).session(session).lean();
+      const openPnl = existingPositions.reduce((sum, p) => sum + computePositionPnl(p), 0);
+      const marginMovedBefore = existingPositions.reduce((sum, p) => (
+        sum + (Number(p.marginReservedOwn ?? 0) || 0) + (Number(p.marginReservedCredit ?? 0) || 0)
+      ), 0);
+      const equity = balanceOwn + marginMovedBefore + credit + openPnl;
       const freeMargin = Math.max(equity - marginUsed, 0);
 
       const riskPerTrade = equity * 0.05;
@@ -2152,7 +2172,8 @@ app.post("/api/trade/open", async (req, res) => {
       wallet.balance = wallet.balanceOwn;
       wallet.credit = Number((credit - marginFromCredit).toFixed(8));
       wallet.marginUsed = marginUsed + requiredMargin;
-      wallet.equity = wallet.balanceOwn + wallet.marginUsed + wallet.credit;
+      wallet.marginMovedToReserve = marginMovedBefore + requiredMargin;
+      wallet.equity = wallet.balanceOwn + wallet.marginMovedToReserve + wallet.credit;
       wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
       wallet.marginLevel = wallet.marginUsed > 0 ? (wallet.equity / wallet.marginUsed) * 100 : 0;
       wallet.updatedAt = new Date();
