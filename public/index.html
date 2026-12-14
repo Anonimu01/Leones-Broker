@@ -5575,22 +5575,35 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   const matchingQuote = (state.quotes || []).find((quote) =>
     normalizeSymbol(quote?.symbol || quote?.ticker || '') === normalizedSymbol
   );
-  const livePriceCandidates = [
-    currentQuote(symbol)?.price,
-    matchingQuote?.price,
-    TR.symbolPrices?.[symbol]?.price,
-    TR.symbolPrices?.[normalizedSymbol]?.price
-  ];
-  const livePrice = livePriceCandidates.map(Number).find(value => Number.isFinite(value) && value > 0);
-  const storedPrice = Number(position?.currentPrice ?? position?.raw?.currentPrice ?? 0);
-  const visiblePrice = livePrice ?? (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
+  const quoteRecords = [
+    currentQuote(symbol),
+    matchingQuote,
+    TR.symbolPrices?.[symbol],
+    TR.symbolPrices?.[normalizedSymbol]
+  ].filter(Boolean);
+  const getQuoteTimestamp = (record) => {
+    const raw = record?.ts ?? record?.timestamp ?? record?.updatedAt;
+    if (raw === null || raw === undefined || raw === "") return null;
+    let timestamp = typeof raw === "number" ? raw : Date.parse(raw);
+    if (!Number.isFinite(timestamp)) return null;
+    if (timestamp > 0 && timestamp < 1e12) timestamp *= 1000;
+    return timestamp;
+  };
+  const freshQuote = quoteRecords.find((record) => {
+    const price = Number(record?.price);
+    const timestamp = getQuoteTimestamp(record);
+    const age = timestamp === null ? Infinity : Date.now() - timestamp;
+    return Number.isFinite(price) && price > 0 && age >= 0 && age <= 120000;
+  }) || null;
+  const livePrice = freshQuote ? Number(freshQuote.price) : null;
+  const priceTimestamp = freshQuote ? getQuoteTimestamp(freshQuote) : null;
 
   const payload = {
     id: pid,
     positionId: pid,
     tradeId: pid,
     symbol,
-    ...(visiblePrice ? { price: visiblePrice } : {}),
+    ...(livePrice ? { price: livePrice, priceTimestamp } : {}),
     priceSource: livePrice ? "live" : "last-known"
   };
 
