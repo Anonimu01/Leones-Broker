@@ -1095,8 +1095,9 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const credit = Number(wallet.credit ?? 0) || 0;
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
-  // El margen reservado no se vuelve a acreditar como efectivo al cerrar.
-  wallet.balanceOwn = balanceBefore + reservedMargin + realizedPnl;
+  // El margen estuvo fuera del efectivo disponible mientras la posición
+  // estaba abierta: al cerrarla se devuelve junto con el P/L realizado.
+  wallet.balanceOwn = Math.round((balanceBefore + reservedMargin + realizedPnl) * 100) / 100;
   wallet.balance = wallet.balanceOwn;
   wallet.equity = wallet.balanceOwn + credit;
   wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
@@ -1112,6 +1113,8 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   position.closePrice = closePx;
   position.realizedPnl = realizedPnl;
   position.pnl = realizedPnl;
+  position.profit = realizedPnl;
+  position.unrealizedPnl = 0;
   position.marginReserved = 0;
   position.closedAt = new Date();
   position.updatedAt = new Date();
