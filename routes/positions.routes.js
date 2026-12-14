@@ -5,7 +5,30 @@ import authMiddleware from "../middlewares/auth.middleware.js";
 import { closeTrade } from "../controllers/trade.controller.js";
 import Position from "../models/position.model.js";
 
+
 const router = express.Router();
+
+function normalizeQuoteSymbol(value = "") {
+  return String(value).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function getExecutableCloseQuote(symbol, side) {
+  const store = global.priceHandler?.prices;
+  if (!store) return null;
+  const target = normalizeQuoteSymbol(symbol);
+  const entries = store instanceof Map ? Array.from(store.entries()) : Object.entries(store);
+  for (const [key, quote] of entries) {
+    const candidates = [key, quote?.symbol, quote?.ticker, quote?.raw?.symbol]
+      .filter(Boolean).map(normalizeQuoteSymbol);
+    if (!candidates.some((candidate) => candidate === target)) continue;
+    const executable = String(side || "").toUpperCase() === "BUY"
+      ? (quote?.bid ?? quote?.raw?.bid)
+      : (quote?.ask ?? quote?.raw?.ask);
+    const price = Number(executable) || Number(quote?.price) || Number(quote?.last) || Number(quote?.close);
+    if (Number.isFinite(price) && price > 0) return price;
+  }
+  return null;
+}
 
 /*
 ============================
@@ -44,7 +67,10 @@ router.post("/close", authMiddleware, async (req, res) => {
     }
 
     // Este endpoint no debe inventar precios para liquidar operaciones.
-    const closePrice = Number(price);
+    const suppliedPrice = Number(price);
+    const closePrice = Number.isFinite(suppliedPrice) && suppliedPrice > 0
+      ? suppliedPrice
+      : getExecutableCloseQuote(position.symbol || symbol, position.side);
     if (!Number.isFinite(closePrice) || closePrice <= 0) {
       return res.status(409).json({
         ok: false,
