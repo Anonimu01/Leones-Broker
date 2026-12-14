@@ -2021,12 +2021,22 @@ if (window.__LEONES_BOOTED__) {
         transports: ['websocket', 'polling'],
         withCredentials: true,
         auth: { token },
-        autoConnect: true
+        autoConnect: true,
+        reconnection: true,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000,
+        randomizationFactor: 0.5,
+        timeout: 20000
       });
 
       window.__LEONES_SOCKET__ = { socket: s };
 
-      s.on('connect', () => log('socket connected', s.id));
+      s.on('connect', () => {
+        log('socket connected', s.id);
+        const meta = getActiveSymbolMeta();
+        if (meta) requestRealtimeForSymbol(meta);
+      });
       s.on('disconnect', (r) => log('socket disconnected', r));
       s.on('connect_error', (err) => warn('socket connect_error', err));
       s.on('prices_snapshot', () => {});
@@ -4073,6 +4083,10 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     return {
       symbol,
       price: price !== null && price !== undefined ? Number(price) : null,
+      bid: x.bid ?? x.b ?? x.bp ?? null,
+      ask: x.ask ?? x.a ?? x.ap ?? null,
+      source: x.source || x.provider || "market",
+      simulated: Boolean(x.simulated || x.source === "platform-simulated"),
       change: x.change ?? x.chg ?? x.delta ?? null,
       changePct: x.changePct ?? x.percentChange ?? x.pct ?? null,
       ts: x.ts ?? x.timestamp ?? x.updatedAt ?? null
@@ -4510,18 +4524,35 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     }
     totalProfit = Math.round(totalProfit * 100) / 100;
     totalLoss = Math.round(totalLoss * 100) / 100;
+
+    const positionsForFloating = Array.isArray(safeAccount.positions) ? safeAccount.positions : [];
+    const calculatedOpenPnl = positionsForFloating
+      .filter(position => !isClosedPosition(position))
+      .reduce((sum, position) => sum + (Number(position.unrealizedPnl ?? position.pnl ?? 0) || 0), 0);
+    const floatingPnl = Number(safeAccount.openPnl ?? calculatedOpenPnl) || 0;
+    const floatingProfit = Number(safeAccount.floatingProfit ?? Math.max(floatingPnl, 0)) || 0;
+    const floatingLoss = Number(safeAccount.floatingLoss ?? Math.max(-floatingPnl, 0)) || 0;
+    const liveTotalProfit = Number(safeAccount.liveTotalProfit ?? (totalProfit + floatingProfit));
+    const liveTotalLoss = Number(safeAccount.liveTotalLoss ?? (totalLoss + floatingLoss));
+    const liveNetProfitLoss = Number(safeAccount.liveNetProfitLoss ?? (liveTotalProfit - liveTotalLoss));
     const netProfitLoss = Math.round((totalProfit - totalLoss) * 100) / 100;
-    state.account = { ...safeAccount, totalProfit, totalLoss, netProfitLoss, closedTrades };
+
+    state.account = {
+      ...safeAccount,
+      totalProfit, totalLoss, netProfitLoss, closedTrades,
+      floatingProfit, floatingLoss, liveTotalProfit, liveTotalLoss,
+      liveNetProfitLoss
+    };
 
     const profitEl = document.getElementById('pnlProfit');
     const lossEl = document.getElementById('pnlLoss');
     const netEl = document.getElementById('pnlTotal');
     const closedEl = document.getElementById('pnlClosedTrades');
-    if (profitEl) profitEl.textContent = formatMoney(totalProfit, safeAccount.currency || DEFAULT_CURRENCY);
-    if (lossEl) lossEl.textContent = formatMoney(totalLoss, safeAccount.currency || DEFAULT_CURRENCY);
+    if (profitEl) profitEl.textContent = formatMoney(liveTotalProfit, safeAccount.currency || DEFAULT_CURRENCY);
+    if (lossEl) lossEl.textContent = '-' + formatMoney(liveTotalLoss, safeAccount.currency || DEFAULT_CURRENCY);
     if (netEl) {
-      netEl.textContent = formatMoney(netProfitLoss, safeAccount.currency || DEFAULT_CURRENCY);
-      netEl.style.color = netProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
+      netEl.textContent = formatMoney(liveNetProfitLoss, safeAccount.currency || DEFAULT_CURRENCY);
+      netEl.style.color = liveNetProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
     }
     if (closedEl) closedEl.textContent = String(Number.isFinite(closedTrades) ? closedTrades : closedRows.length);
 
@@ -4530,12 +4561,13 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const inicioLoss = document.getElementById('inicioPnlLoss');
     const inicioNet = document.getElementById('inicioPnlNet');
     const inicioBalance = document.getElementById('inicioPnlBalance');
+    const inicioEquity = document.getElementById('inicioPnlEquity');
     const inicioCurrency = safeAccount.currency || DEFAULT_CURRENCY;
-    if (inicioProfit) inicioProfit.textContent = formatMoney(totalProfit, inicioCurrency);
-    if (inicioLoss) inicioLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, inicioCurrency) : formatMoney(0, inicioCurrency);
+    if (inicioProfit) inicioProfit.textContent = formatMoney(liveTotalProfit, inicioCurrency);
+    if (inicioLoss) inicioLoss.textContent = '-' + formatMoney(liveTotalLoss, inicioCurrency);
     if (inicioNet) {
-      inicioNet.textContent = formatMoney(netProfitLoss, inicioCurrency);
-      inicioNet.style.color = netProfitLoss >= 0 ? '#00e889' : '#ff5b65';
+      inicioNet.textContent = formatMoney(liveNetProfitLoss, inicioCurrency);
+      inicioNet.style.color = liveNetProfitLoss >= 0 ? '#00e889' : '#ff5b65';
     }
 
     const name = getAccountNameSource(safeAccount);
@@ -4573,6 +4605,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     setTextAll(['brokerAccountEmail', 'brokerAccountEmailBottom'], email);
     setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, DEFAULT_CURRENCY) : '--');
     if (inicioBalance) inicioBalance.textContent = mainBalance !== null && mainBalance !== undefined ? formatMoney(mainBalance, inicioCurrency) : '--';
+    if (inicioEquity) inicioEquity.textContent = equity !== null && equity !== undefined ? formatMoney(equity, inicioCurrency) : '--';
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
@@ -4611,7 +4644,17 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   }
 
   function currentQuote(symbol) {
-    return quoteMap().get(String(symbol || '').toUpperCase()) || null;
+    const map = quoteMap();
+    const raw = String(symbol || '').toUpperCase();
+    const direct = map.get(raw);
+    if (direct) return direct;
+
+    const clean = normalizeSymbol(raw);
+    if (!clean) return null;
+    for (const quote of map.values()) {
+      if (normalizeSymbol(quote?.symbol || quote?.ticker || '') === clean) return quote;
+    }
+    return null;
   }
 
   function getOrderFields(ids) {
@@ -5476,7 +5519,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         normalized.forEach(q => {
           map.set(q.symbol.toUpperCase(), q);
           TR.symbolPrices = TR.symbolPrices || {};
-          TR.symbolPrices[q.symbol] = { price: q.price, ts: q.ts };
+          TR.symbolPrices[q.symbol] = { ...q };
         });
 
         state.quotes = Array.from(map.values());
@@ -5536,8 +5579,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       ['account_update', 'wallet_update', 'balance_update']
         .forEach(evt => socket.on(evt, (payload) => {
           const account = extractAccountSource(payload);
-          syncAccountView(account);
           renderBottomPanels();
+          syncAccountView(account);
         }));
 
       ['positions_update', 'position_update', 'orders_update']
@@ -5846,7 +5889,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
     TR.symbolPrices = TR.symbolPrices || {};
     normalized.forEach(q => {
-      TR.symbolPrices[q.symbol] = { price: q.price, ts: q.ts };
+      TR.symbolPrices[q.symbol] = { ...q };
     });
 
     const priceMap = {};
@@ -5867,6 +5910,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         const account = extractAccountSource(res);
         syncAccountView(account);
         renderBottomPanels();
+        syncAccountView(account);
         return account;
       } catch (e) {}
     }
@@ -6080,6 +6124,9 @@ async function loadPositions() {
                 </div>
                 <div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#aeb7b2;">
                   <span>Saldo principal</span><strong id="inicioPnlBalance" style="font-size:11px;color:var(--gold);">--</strong>
+                </div>
+                <div style="grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;font-size:10px;color:#aeb7b2;">
+                  <span>Equity en vivo</span><strong id="inicioPnlEquity" style="font-size:11px;color:#fff;">--</strong>
                 </div>
               </div>
             </div>
