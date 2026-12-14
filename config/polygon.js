@@ -10,11 +10,11 @@ export const key = process.env.POLYGON_API_KEY || "";
 // 🌐 WEBSOCKET ENDPOINTS
 // =======================
 export const endpoints = {
-  stocks: "wss://socket.polygon.io/stocks",
-  crypto: "wss://socket.polygon.io/crypto",
-  forex: "wss://socket.polygon.io/forex",
-  indices: "wss://socket.polygon.io/indices",
-  options: "wss://socket.polygon.io/options",
+  stocks: "wss://socket.massive.com/stocks",
+  crypto: "wss://socket.massive.com/crypto",
+  forex: "wss://socket.massive.com/forex",
+  indices: "wss://socket.massive.com/indices",
+  options: "wss://socket.massive.com/options",
 };
 
 // =======================
