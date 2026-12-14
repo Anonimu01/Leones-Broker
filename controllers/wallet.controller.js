@@ -40,10 +40,14 @@ export const getMyWallet = async (req, res) => {
     const positions = await Position.find({ user: userId, status: "OPEN" }).lean();
     const unreal = computeUnrealizedFromPositions(positions);
 
-    const equity = (wallet.balanceOwn || 0) + (wallet.credit || 0) + unreal;
-    const marginLevel = wallet.marginUsed > 0 ? (equity / wallet.marginUsed) * 100 : Infinity;
+    const balanceOwn = Number(wallet.balanceOwn || 0);
+    const marginUsed = Number(wallet.marginUsed || 0);
+    const credit = Number(wallet.credit || 0);
+    const equity = balanceOwn + marginUsed + credit + unreal;
+    const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : Infinity;
 
     return res.json({
+      balance: Math.round((balanceOwn + unreal) * 100) / 100,
       balanceOwn: wallet.balanceOwn,
       credit: wallet.credit,
       marginUsed: wallet.marginUsed,
