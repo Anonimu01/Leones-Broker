@@ -7438,12 +7438,10 @@ async function forceTrade(direction) {
   try {
     // Enviar el monto capturado explícitamente: funciona igual desde ambos campos.
     // placeOrder realiza una sola petición al backend y devuelve su confirmación.
-    const result = await api.placeOrder({
-      side: String(direction).toUpperCase(),
-      symbol,
-      amount,
-      type: "market"
-    });
+    // La función original de EXT2 recibe "buy" o "sell" como texto.
+    // Ella misma obtiene el símbolo, el monto y el precio seleccionados y envía
+    // el formato que espera el backend.
+    const result = await api.placeOrder(String(direction).toLowerCase());
     if (!result || result.success === false || result.ok === false || result.error) {
       return result;
     }

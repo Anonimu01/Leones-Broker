@@ -53,7 +53,8 @@ router.post("/open", authMiddleware, async (req, res) => {
     const user = req.user;
     const body = req.body || {};
     const symbol = body.symbol;
-    const qty = Number(body.quantity);
+    // Aceptar los nombres enviados por las distintas interfaces del broker.
+    const qty = Number(body.quantity ?? body.qty ?? body.positionSize ?? body.amount);
     const side = body.side;
 
     if (!symbol || !qty || !side) {
