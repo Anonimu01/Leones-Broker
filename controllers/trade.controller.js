@@ -289,16 +289,20 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const updatedWallet = await Wallet.findOne({ user: userId }).session(session);
     const balanceOwn = roundUSD(Number(updatedWallet?.balanceOwn ?? wallet.balanceOwn) || 0);
     const displayedBalance = roundUSD(balanceOwn + openPnl);
+    const marginUsed = roundUSD(Number(updatedWallet?.marginUsed) || 0);
+    const credit = roundUSD(Number(updatedWallet?.credit) || 0);
+    const equity = roundUSD(balanceOwn + marginUsed + openPnl + credit);
+    const freeMargin = roundUSD(Math.max(balanceOwn + openPnl + credit, 0));
 
     const account = {
       balance: displayedBalance,
       balanceOwn,
       openPnl,
       pnl: openPnl,
-      equity: roundUSD(Number(updatedWallet?.equity) || 0),
-      marginUsed: roundUSD(Number(updatedWallet?.marginUsed) || 0),
-      freeMargin: roundUSD(Number(updatedWallet?.freeMargin) || 0),
-      availableBalance: roundUSD(Number(updatedWallet?.freeMargin) || 0),
+      equity,
+      marginUsed,
+      freeMargin,
+      availableBalance: freeMargin,
     };
 
     await session.commitTransaction();
