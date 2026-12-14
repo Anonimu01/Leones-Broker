@@ -5727,7 +5727,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     }
 
     if (!Number.isFinite(quotePrice) || quotePrice <= 0) {
-      throw new Error('No hay un precio simulado disponible para calcular la operación.');
+      throw new Error('No hay un precio disponible para calcular la operación.');
     }
 
     // El campo de la pantalla es el importe en dinero. Convertirlo a unidades
@@ -6919,7 +6919,7 @@ async function getPrice(symbol) {
 
     const data = await response.json().catch(() => null);
     if (!response.ok || data?.ok !== true) {
-      console.warn("Cotización real no disponible:", cleanSymbol, data?.error || response.status);
+      console.warn("Precio no disponible:", cleanSymbol, data?.error || response.status);
       return null;
     }
 
@@ -6928,7 +6928,7 @@ async function getPrice(symbol) {
 
     return marketPrice;
   } catch (err) {
-    console.error("Error obteniendo cotización real:", cleanSymbol, err);
+    console.error("Error obteniendo el precio:", cleanSymbol, err);
     return null;
   }
 }
@@ -7083,7 +7083,7 @@ async function placeOrder(input) {
     return {
       ok: false,
       error: "live_quote_unavailable",
-      message: err?.message || "No hay una cotización real disponible."
+      message: err?.message || "No hay un precio disponible."
     };
   } finally {
     setTimeout(() => {
@@ -7146,7 +7146,7 @@ async function placeBrokerOrder(payload = {}) {
       return {
         ok: false,
         error: "live_quote_unavailable",
-        message: "No se abrió la operación porque no hay una cotización real disponible."
+        message: "No se abrió la operación porque no hay un precio disponible."
       };
     }
 
