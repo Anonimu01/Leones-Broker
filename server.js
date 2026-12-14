@@ -229,7 +229,12 @@ app.locals.priceHandler = priceHandler;
 // Las rutas de trading consultan este mismo proveedor de cotizaciones.
 global.priceHandler = priceHandler;
 global.getCurrentPriceForSymbol = getCurrentPriceForSymbol;
-global.getExecutablePriceForSymbol = getExecutablePriceFromQuote;
+global.getExecutablePriceForSymbol = (symbol, side = null, action = "mark") => {
+  const quote = findBestPriceMatch(symbol, getPriceStore());
+  if (!quote || !isFreshMarketQuote(quote)) return null;
+  const price = getExecutablePriceFromQuote(quote, side, action);
+  return Number.isFinite(price) && price > 0 ? price : null;
+};
 global.resolveLivePrice = resolvePriceWithFallback;
 
 
