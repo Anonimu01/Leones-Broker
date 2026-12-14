@@ -225,6 +225,8 @@ const io = new IOServer(httpServer, {
 const priceHandler = new PriceHandler(io);
 app.locals.sendEmail = sendEmail;
 app.locals.priceHandler = priceHandler;
+// Las rutas de trading consultan este mismo proveedor de cotizaciones.
+global.priceHandler = priceHandler;
 
 
 
