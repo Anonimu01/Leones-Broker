@@ -141,6 +141,7 @@ async function recalc(userId, session) {
   wallet.freeMargin = Math.max(wallet.equity - margin, 0);
   wallet.marginLevel = margin > 0 ? (wallet.equity / margin) * 100 : 0;
   await wallet.save({ session });
+  return wallet;
 }
 
 // =======================
@@ -211,16 +212,17 @@ export const openTrade = async ({ user, order }) => {
       status: "OPEN",
     }], { session });
 
-    await recalc(userId, session);
+    const updatedWallet = await recalc(userId, session);
     await session.commitTransaction();
     session.endSession();
 
     return {
       ok: true,
       data: position,
-      balance: wallet.balanceOwn,
-      marginUsed: wallet.marginUsed,
-      freeMargin: wallet.freeMargin,
+      balance: updatedWallet?.balanceOwn ?? wallet.balanceOwn,
+      marginUsed: updatedWallet?.marginUsed ?? wallet.marginUsed,
+      equity: updatedWallet?.equity ?? wallet.equity,
+      freeMargin: updatedWallet?.freeMargin ?? wallet.freeMargin,
     };
   } catch (err) {
     await session.abortTransaction();
@@ -281,22 +283,22 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
       { session }
     );
 
-    await recalc(userId, session);
+    const updatedWallet = await recalc(userId, session);
     await session.commitTransaction();
     session.endSession();
 
     return {
       ok: true,
       pnl,
-      balance: wallet.balanceOwn,
+      balance: updatedWallet?.balanceOwn ?? wallet.balanceOwn,
       marginReleased: Number(position.marginReserved || 0),
       account: {
-        balance: wallet.balanceOwn,
-        balanceOwn: wallet.balanceOwn,
-        credit: wallet.credit,
-        marginUsed: wallet.marginUsed,
-        equity: wallet.equity,
-        freeMargin: wallet.freeMargin,
+        balance: updatedWallet?.balanceOwn ?? wallet.balanceOwn,
+        balanceOwn: updatedWallet?.balanceOwn ?? wallet.balanceOwn,
+        credit: updatedWallet?.credit ?? wallet.credit,
+        marginUsed: updatedWallet?.marginUsed ?? wallet.marginUsed,
+        equity: updatedWallet?.equity ?? wallet.equity,
+        freeMargin: updatedWallet?.freeMargin ?? wallet.freeMargin,
       },
     };
   } catch (err) {
