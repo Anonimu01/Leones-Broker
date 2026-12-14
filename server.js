@@ -652,11 +652,24 @@ async function buildMarketPayload() {
 }
 
 function marketQuoteTimestamp(item = {}) {
-  const raw = item.updatedAt ?? item.ts ?? item.timestamp ?? item.t ?? item.raw?.t ?? item.raw?.timestamp;
+  const raw =
+    item.updatedAt ??
+    item.ts ??
+    item.timestamp ??
+    item.t ??
+    item.last?.timestamp ??
+    item.results?.last?.timestamp ??
+    item.results?.timestamp ??
+    item.raw?.t ??
+    item.raw?.timestamp ??
+    item.raw?.last?.timestamp;
   if (raw === null || raw === undefined || raw === "") return null;
   let timestamp = typeof raw === "number" ? raw : Date.parse(raw);
   if (!Number.isFinite(timestamp)) return null;
-  if (timestamp > 0 && timestamp < 1e12) timestamp *= 1000;
+  // Massive REST/WS timestamps use milliseconds; some feeds use nanoseconds.
+  if (timestamp > 1e17) timestamp /= 1e6;
+  else if (timestamp > 1e14) timestamp /= 1e3;
+  else if (timestamp > 0 && timestamp < 1e12) timestamp *= 1000;
   return timestamp;
 }
 
@@ -668,11 +681,35 @@ function isFreshMarketQuote(item = {}, maxAgeMs = Number(process.env.MARKET_QUOT
 }
 
 function getQuoteBid(item = {}) {
-  return toNumber(item.bid ?? item.b ?? item.bp ?? item.raw?.bid ?? item.raw?.b ?? item.raw?.bp);
+  const candidates = [
+    item.bid, item.b, item.bp, item.bid_price,
+    item.last?.bid, item.last?.b, item.last?.bp, item.last?.bid_price,
+    item.results?.last?.bid, item.results?.last?.b, item.results?.last?.bp,
+    item.results?.bid, item.results?.b, item.results?.bp, item.results?.bid_price,
+    item.raw?.bid, item.raw?.b, item.raw?.bp, item.raw?.bid_price,
+    item.raw?.last?.bid, item.raw?.last?.b, item.raw?.last?.bp,
+  ];
+  for (const value of candidates) {
+    const number = toNumber(value);
+    if (number !== null && number > 0) return number;
+  }
+  return null;
 }
 
 function getQuoteAsk(item = {}) {
-  return toNumber(item.ask ?? item.a ?? item.ap ?? item.raw?.ask ?? item.raw?.a ?? item.raw?.ap);
+  const candidates = [
+    item.ask, item.a, item.ap, item.ask_price,
+    item.last?.ask, item.last?.a, item.last?.ap, item.last?.ask_price,
+    item.results?.last?.ask, item.results?.last?.a, item.results?.last?.ap,
+    item.results?.ask, item.results?.a, item.results?.ap, item.results?.ask_price,
+    item.raw?.ask, item.raw?.a, item.raw?.ap, item.raw?.ask_price,
+    item.raw?.last?.ask, item.raw?.last?.a, item.raw?.last?.ap,
+  ];
+  for (const value of candidates) {
+    const number = toNumber(value);
+    if (number !== null && number > 0) return number;
+  }
+  return null;
 }
 
 function getExecutablePriceFromQuote(item = {}, side = null, action = "mark") {
@@ -2401,13 +2438,17 @@ function safeStorePrice(symbol, price, rawData = null) {
     return false;
   }
 
+  const sourceTimestamp = marketQuoteTimestamp(rawData || {});
+  const receivedAt = Date.now();
+  const quoteTimestamp = sourceTimestamp || receivedAt;
   const payload = {
     symbol: clean,
     price: numeric,
     bid: getQuoteBid(rawData || {}),
     ask: getQuoteAsk(rawData || {}),
-    updatedAt: new Date().toISOString(),
-    ts: Date.now(),
+    updatedAt: new Date(quoteTimestamp).toISOString(),
+    ts: quoteTimestamp,
+    receivedAt,
     raw: rawData || null,
     source: rawData?.source || "market-feed",
   };
