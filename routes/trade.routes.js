@@ -20,6 +20,9 @@ function getLivePriceSafe(symbol, positionSide = null) {
     const directPrice = Number(direct?.price ?? direct);
     if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
 
+    const centralPrice = Number(global.getCurrentPriceForSymbol?.(symbol));
+    if (Number.isFinite(centralPrice) && centralPrice > 0) return centralPrice;
+
     const store = handler?.prices;
     if (!store) return null;
     const target = normalizeSymbol(symbol);
@@ -52,6 +55,20 @@ function getLivePriceSafe(symbol, positionSide = null) {
 
 function getUserId(user) {
   return user?._id || user?.id || user?.userId || null;
+}
+
+function getFreshStoredPrice(position = {}) {
+  const price = Number(position.currentPrice);
+  const entry = Number(position.entryPrice);
+  if (!Number.isFinite(price) || price <= 0) return null;
+
+  const createdAt = new Date(position.createdAt || 0).getTime();
+  const updatedAt = new Date(position.updatedAt || 0).getTime();
+  const changedFromEntry = Number.isFinite(entry) && entry > 0 && Math.abs(price - entry) > 1e-10;
+  const refreshedAfterOpen = Number.isFinite(createdAt) && Number.isFinite(updatedAt) &&
+    createdAt > 0 && updatedAt > createdAt;
+
+  return changedFromEntry || refreshedAfterOpen ? price : null;
 }
 
 router.post("/open", authMiddleware, async (req, res) => {
@@ -120,11 +137,11 @@ router.post("/close", authMiddleware, async (req, res) => {
     // El precio del servidor es prioritario; el del navegador solo respalda
     // símbolos sin cotización cargada en el proveedor del servidor.
     const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side);
-    const suppliedPrice = Number(body.price ?? body.currentPrice);
-    const storedPrice = Number(position.currentPrice);
+    const suppliedPrice = body.priceSource === "last-known" ? null : Number(body.price ?? body.currentPrice);
+    const storedPrice = getFreshStoredPrice(position);
     const price = serverQuote ||
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
-      (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
+      storedPrice;
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
         ok: false,
