@@ -4303,19 +4303,51 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     document.head.appendChild(style);
   }
 
-  function ensureTradingViewScript() {
-    if (window.TradingView && typeof window.TradingView.widget === 'function') return Promise.resolve(true);
-    if (document.querySelector('script[data-leones-tv="1"]')) return Promise.resolve(true);
+  let tradingViewScriptPromise = null;
 
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
+  function ensureTradingViewScript() {
+    if (window.TradingView && typeof window.TradingView.widget === 'function') {
+      return Promise.resolve(true);
+    }
+
+    // Reutiliza una sola carga y espera también si otro bloque ya insertó el script.
+    if (tradingViewScriptPromise) return tradingViewScriptPromise;
+
+    tradingViewScriptPromise = new Promise((resolve, reject) => {
+      let s = document.querySelector('script[data-leones-tv="1"]');
+
+      const onLoad = () => {
+        if (window.TradingView && typeof window.TradingView.widget === 'function') {
+          resolve(true);
+        } else {
+          tradingViewScriptPromise = null;
+          reject(new Error('TradingView se cargó, pero el widget no está disponible'));
+        }
+      };
+
+      const onError = () => {
+        tradingViewScriptPromise = null;
+        reject(new Error('No se pudo cargar TradingView'));
+      };
+
+      if (s) {
+        s.addEventListener('load', onLoad, { once: true });
+        s.addEventListener('error', onError, { once: true });
+        // Si el script existente ya terminó de cargar, comprueba el objeto global.
+        if (window.TradingView && typeof window.TradingView.widget === 'function') onLoad();
+        return;
+      }
+
+      s = document.createElement('script');
       s.src = 'https://s3.tradingview.com/tv.js';
       s.async = true;
       s.dataset.leonesTv = '1';
-      s.onload = () => resolve(true);
-      s.onerror = () => reject(new Error('No se pudo cargar TradingView'));
+      s.addEventListener('load', onLoad, { once: true });
+      s.addEventListener('error', onError, { once: true });
       document.head.appendChild(s);
     });
+
+    return tradingViewScriptPromise;
   }
 
   function getSymbols() {
