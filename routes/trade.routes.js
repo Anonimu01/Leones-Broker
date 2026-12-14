@@ -61,9 +61,17 @@ router.post("/open", authMiddleware, async (req, res) => {
       });
     }
 
+    const requestedNotional = Number(body.notional ?? body.amount ?? body.positionSize);
+    const executionQty = Number.isFinite(requestedNotional) && requestedNotional > 0
+      ? Number((requestedNotional / price).toFixed(8))
+      : qty;
+    if (!Number.isFinite(executionQty) || executionQty <= 0) {
+      return res.status(400).json({ ok: false, error: "invalid_quantity" });
+    }
+
     const result = await openTrade({
       user,
-      order: { symbol: normalizeSymbol(symbol), side, type: "MARKET", quantity: qty, price },
+      order: { symbol: normalizeSymbol(symbol), side, type: "MARKET", quantity: executionQty, price },
     });
     if (!result?.ok) {
       const status = result?.error === "insufficient_balance" ? 400 : 409;
