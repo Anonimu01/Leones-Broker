@@ -268,93 +268,124 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
   try {
     const userId = getUserId(user);
+    if (!userId) throw new Error("invalid_user");
 
-    const position = await Position.findById(positionId).session(session);
-    const ownerId = position?.user?._id || position?.user;
-    if (!position || String(ownerId) !== String(userId) || String(position.status || "").toUpperCase() !== "OPEN") {
-      throw new Error("position_not_found");
-    }
+    // Solo se permite cerrar una posición abierta perteneciente al usuario.
+    const position = await Position.findOne({
+      _id: positionId,
+      user: userId,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).session(session);
+
+    if (!position) throw new Error("position_not_found");
 
     const exit = normalizePrice(closePrice);
-    if (!exit) {
-      throw new Error("live_quote_unavailable");
+    if (!exit) throw new Error("live_quote_unavailable");
+
+    // Compatibilidad con posiciones guardadas por versiones anteriores
+    // que utilizaron quantity/amount y openPrice/price.
+    const entryPrice = Number(
+      position.entryPrice ?? position.openPrice ?? position.price ?? position.avgPrice ?? 0
+    );
+    const quantity = Number(
+      position.qty ?? position.quantity ?? position.amount ?? position.size ?? 0
+    );
+    const side = String(position.side || position.direction || "BUY").toUpperCase();
+    const sign = ["SELL", "SHORT", "PUT", "BEAR"].includes(side) ? -1 : 1;
+
+    if (!Number.isFinite(entryPrice) || entryPrice <= 0 ||
+        !Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error("invalid_position_amount");
     }
 
-    const pnl = roundUSD(computePnl({
-      side: position.side,
-      entryPrice: position.entryPrice,
-      exitPrice: exit,
-      qty: position.qty,
-    }));
+    // Resultado realizado de la operación, redondeado a centavos.
+    const realizedPnl = roundUSD((exit - entryPrice) * quantity * sign);
 
     const wallet = await getOrCreateWallet(userId, session);
+    const balanceBefore = roundUSD(Number(wallet.balanceOwn || 0));
+    const releasedMargin = roundUSD(Math.max(Number(position.marginReserved || 0), 0));
 
-    const releasedMargin = roundUSD(Number(position.marginReserved || 0));
-    wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn || 0) + releasedMargin + pnl);
+    // Aplicar UNA sola vez el margen liberado y la ganancia/pérdida al saldo real.
+    const balanceAfter = roundUSD(balanceBefore + releasedMargin + realizedPnl);
+    wallet.balanceOwn = balanceAfter;
 
-    await wallet.save({ session });
-
+    // Marcar la posición cerrada dentro de la misma transacción para impedir
+    // que un segundo intento vuelva a acreditar el resultado.
     position.status = "CLOSED";
+    position.currentPrice = exit;
     position.closePrice = exit;
-    position.pnl = pnl;
-    position.realizedPnl = pnl;
-    position.closedAt = new Date();
+    position.qty = quantity;
+    position.pnl = realizedPnl;
+    position.profit = realizedPnl;
+    position.realizedPnl = realizedPnl;
+    position.unrealizedPnl = 0;
     position.marginReserved = 0;
-
+    position.closedAt = new Date();
     await position.save({ session });
 
-    await recalc(userId, session);
+    // Recalcular únicamente las posiciones que siguen abiertas.
+    const remainingOpenPositions = await Position.find({
+      user: userId,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).session(session).select("marginReserved pnl currentPrice entryPrice qty side").lean();
+
+    const remainingMargin = roundUSD(remainingOpenPositions.reduce(
+      (sum, item) => sum + (Number(item.marginReserved) || 0), 0
+    ));
+    const openPnl = roundUSD(remainingOpenPositions.reduce(
+      (sum, item) => sum + (Number(item.pnl) || 0), 0
+    ));
+
+    wallet.marginUsed = remainingMargin;
+    wallet.pnl = openPnl;
+    wallet.equityReported = roundUSD(
+      balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
+    );
+    wallet.updatedAt = new Date();
+    await wallet.save({ session });
+
+    // Mantener sincronizado también el saldo del documento del usuario.
     await User.updateOne(
       { _id: userId },
-      { $set: { balance: wallet.balanceOwn } },
+      { $set: { balance: balanceAfter } },
       { session }
     );
 
-    // El saldo visible incluye el P/L flotante de las posiciones que siguen abiertas.
-    // El P/L de la posición cerrada ya quedó incorporado una sola vez en balanceOwn.
-    const remainingOpenPositions = await Position.find({
-      user: userId,
-      status: "OPEN",
-    }).session(session).select("pnl").lean();
-
-    const openPnl = roundUSD(
-      remainingOpenPositions.reduce((sum, item) => sum + (Number(item.pnl) || 0), 0)
+    const displayedBalance = roundUSD(balanceAfter + openPnl);
+    const equity = roundUSD(
+      balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
     );
-    const updatedWallet = await Wallet.findOne({ user: userId }).session(session);
-    const balanceOwn = roundUSD(Number(updatedWallet?.balanceOwn ?? wallet.balanceOwn) || 0);
-    const displayedBalance = roundUSD(balanceOwn + openPnl);
-    const marginUsed = roundUSD(Number(updatedWallet?.marginUsed) || 0);
-    const credit = roundUSD(Number(updatedWallet?.credit) || 0);
-    const equity = roundUSD(balanceOwn + marginUsed + openPnl + credit);
-    const freeMargin = roundUSD(Math.max(balanceOwn + openPnl, 0));
-
+    const freeMargin = roundUSD(Math.max(balanceAfter + openPnl, 0));
     const account = {
       balance: displayedBalance,
-      balanceOwn,
+      balanceOwn: balanceAfter,
       openPnl,
       pnl: openPnl,
+      realizedPnl,
       equity,
-      marginUsed,
+      marginUsed: remainingMargin,
       freeMargin,
       availableBalance: freeMargin,
     };
 
     await session.commitTransaction();
-    session.endSession();
 
     return {
       ok: true,
-      pnl,
+      pnl: realizedPnl,
+      realizedPnl,
       marginReleased: releasedMargin,
+      balanceBefore,
       balance: displayedBalance,
+      balanceOwn: balanceAfter,
       account,
+      position: position.toObject(),
     };
-
   } catch (err) {
     await session.abortTransaction();
-    session.endSession();
-
     return { ok: false, error: err.message };
+  } finally {
+    await session.endSession();
   }
 };
 
