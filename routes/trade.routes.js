@@ -7,8 +7,9 @@ const router = express.Router();
 
 function normalizeSymbol(symbol = "") {
   return String(symbol)
+    .trim()
     .toUpperCase()
-    .replace(/BINANCE:|OANDA:|FOREX:|NASDAQ:|INDEX:|C:|FX:|X:|I:/g, "")
+    .replace(/^(BINANCE:|OANDA:|FOREX:|NASDAQ:|INDEX:|C:|FX:|X:|I:|TVC:)/, "")
     .replace(/[^A-Z0-9]/g, "");
 }
 
@@ -111,10 +112,14 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
+    // El precio del servidor es prioritario; el del navegador solo respalda
+    // símbolos sin cotización cargada en el proveedor del servidor.
+    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side);
     const suppliedPrice = Number(body.price ?? body.currentPrice);
-    const price = Number.isFinite(suppliedPrice) && suppliedPrice > 0
-      ? suppliedPrice
-      : (getLivePriceSafe(position.symbol || body.symbol, position.side) || Number(position.currentPrice));
+    const storedPrice = Number(position.currentPrice);
+    const price = serverQuote ||
+      (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
+      (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
         ok: false,
