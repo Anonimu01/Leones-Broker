@@ -13,10 +13,10 @@ function normalizeSymbol(symbol = "") {
     .replace(/[^A-Z0-9]/g, "");
 }
 
-function getLivePriceSafe(symbol, positionSide = null) {
+function getLivePriceSafe(symbol, positionSide = null, action = "mark") {
   try {
     const handler = global.priceHandler;
-    const executable = Number(global.getExecutablePriceForSymbol?.(symbol, positionSide, "open"));
+    const executable = Number(global.getExecutablePriceForSymbol?.(symbol, positionSide, action));
     if (Number.isFinite(executable) && executable > 0) return executable;
 
     const direct = handler?.getPrice?.(symbol);
@@ -96,7 +96,7 @@ router.post("/open", authMiddleware, async (req, res) => {
     }
 
     let price = await global.resolveLivePrice?.(symbol, {}, side, "open");
-    if (!Number.isFinite(Number(price)) || Number(price) <= 0) price = getLivePriceSafe(symbol, side);
+    if (!Number.isFinite(Number(price)) || Number(price) <= 0) price = getLivePriceSafe(symbol, side, "open");
     if (!Number.isFinite(Number(price)) || Number(price) <= 0) {
       return res.status(409).json({
         ok: false,
