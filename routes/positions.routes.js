@@ -1,10 +1,7 @@
 import express from "express";
 import authMiddleware from "../middlewares/auth.middleware.js";
-
-// 🔥 IMPORTA EL BUENO
 import { closeTrade } from "../controllers/trade.controller.js";
 import Position from "../models/position.model.js";
-
 
 const router = express.Router();
 
@@ -30,47 +27,55 @@ function getExecutableCloseQuote(symbol, side) {
   return null;
 }
 
-/*
-============================
- GET POSITIONS
-============================
-*/
+function getUserId(user) {
+  return user?._id || user?.id || user?.userId || null;
+}
+
 router.get("/", authMiddleware, async (req, res) => {
   try {
-    const positions = await Position.find({ user: req.user._id });
-    res.json({ ok: true, data: positions });
+    const userId = getUserId(req.user);
+    if (!userId) return res.status(401).json({ ok: false, error: "unauthorized" });
+    const positions = await Position.find({ user: userId });
+    return res.json({ ok: true, data: positions });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ ok: false });
+    console.error("GET POSITIONS ERROR:", err);
+    return res.status(500).json({ ok: false, error: "positions_fetch_failed" });
   }
 });
 
-/*
-============================
- 🔥 CLOSE POSITION REAL
-============================
-*/
 router.post("/close", authMiddleware, async (req, res) => {
   try {
-    const { positionId, symbol, price } = req.body;
+    const user = req.user;
+    const userId = getUserId(user);
+    const { positionId, symbol, price } = req.body || {};
 
+    if (!userId) return res.status(401).json({ ok: false, error: "unauthorized" });
     if (!positionId) {
-      return res.status(400).json({
-        ok: false,
-        error: "positionId requerido"
-      });
+      return res.status(400).json({ ok: false, error: "positionId requerido" });
     }
 
-    const position = await Position.findOne({ _id: positionId, user: req.user._id });
-    if (!position) {
+    // Buscar primero por ID; la propiedad se valida por separado para admitir
+    // sesiones donde el middleware expone id en vez de _id.
+    let position;
+    try {
+      position = await Position.findById(positionId);
+    } catch (lookupError) {
+      if (lookupError?.name === "CastError") {
+        return res.status(404).json({ ok: false, error: "position_not_found" });
+      }
+      throw lookupError;
+    }
+
+    const ownerId = position?.user?._id || position?.user;
+    if (!position || String(ownerId) !== String(userId)) {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
-    // Este endpoint no debe inventar precios para liquidar operaciones.
     const suppliedPrice = Number(price);
     const closePrice = Number.isFinite(suppliedPrice) && suppliedPrice > 0
       ? suppliedPrice
       : getExecutableCloseQuote(position.symbol || symbol, position.side);
+
     if (!Number.isFinite(closePrice) || closePrice <= 0) {
       return res.status(409).json({
         ok: false,
@@ -79,51 +84,38 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    const result = await closeTrade({
-      user: req.user,
-      positionId,
-      closePrice
-    });
-
+    const result = await closeTrade({ user, positionId: position._id, closePrice });
+    if (!result?.ok) {
+      const status = result?.error === "position_not_found" ? 404 : 409;
+      return res.status(status).json({ ok: false, error: result?.error || "close_failed" });
+    }
     return res.json(result);
-
   } catch (err) {
-    console.error("CLOSE ERROR:", err);
-    res.status(500).json({ ok: false });
+    console.error("CLOSE POSITION ERROR:", err);
+    return res.status(500).json({ ok: false, error: err?.message || "close_failed" });
   }
 });
 
-/*
-============================
- CLOSE ALL
-============================
-*/
 router.post("/close-all", authMiddleware, async (req, res) => {
   try {
-    const positions = await Position.find({
-      user: req.user._id,
-      status: "OPEN"
-    });
-
-    let results = [];
+    const userId = getUserId(req.user);
+    if (!userId) return res.status(401).json({ ok: false, error: "unauthorized" });
+    const positions = await Position.find({ user: userId, status: "OPEN" });
+    const results = [];
 
     for (const pos of positions) {
-      const price = pos.currentPrice || pos.entryPrice;
-
-      const result = await closeTrade({
-        user: req.user,
-        positionId: pos._id,
-        closePrice: price
-      });
-
-      results.push(result);
+      const price = getExecutableCloseQuote(pos.symbol, pos.side);
+      if (!price) {
+        results.push({ ok: false, positionId: String(pos._id), error: "live_quote_unavailable" });
+        continue;
+      }
+      results.push(await closeTrade({ user: req.user, positionId: pos._id, closePrice: price }));
     }
 
-    res.json({ ok: true, results });
-
+    return res.json({ ok: results.every((item) => item?.ok), results });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ ok: false });
+    console.error("CLOSE ALL ERROR:", err);
+    return res.status(500).json({ ok: false, error: err?.message || "close_all_failed" });
   }
 });
 
