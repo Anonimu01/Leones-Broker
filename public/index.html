@@ -5271,18 +5271,15 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   function updateAccountMetrics() {
     const totalProfit = OPEN_TRADES.reduce((acc, t) => acc + (Number(t.profit) || 0), 0);
 
-    ACCOUNT.equity = ACCOUNT.balance + ACCOUNT.usedMargin + totalProfit;
+    // El margen utilizado es una reserva, no capital adicional.
+    ACCOUNT.equity = ACCOUNT.balance + totalProfit;
     ACCOUNT.freeMargin = ACCOUNT.equity - ACCOUNT.usedMargin;
     ACCOUNT.marginLevel = ACCOUNT.usedMargin > 0
       ? (ACCOUNT.equity / ACCOUNT.usedMargin) * 100
       : 100;
 
-    if (ACCOUNT.marginLevel <= 20) {
-      closeAllTrades();
-      alert('⚠️ Todas las posiciones fueron cerradas por bajo margen');
-    }
-
-    if (ACCOUNT.marginLevel < 100) {
+    // El navegador solo muestra el aviso; el servidor ejecuta la liquidación al 10%.
+    if (ACCOUNT.marginLevel <= 30 && ACCOUNT.usedMargin > 0) {
       startMarginWarning();
     } else {
       stopMarginWarning();
@@ -5338,9 +5335,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       ">
         <div style="text-align:right;cursor:pointer" id="closeMarginAlert">✖</div>
         <b>⚠️ Margen bajo</b><br>
-        Tu cuenta está en riesgo.<br>
-        Deposita para mantener la salud.<br><br>
-        Mínimo recomendado: <b>$115</b>
+        Tu nivel de margen llegó al 30%.<br>
+        Añade fondos para mantener margen suficiente y evitar la liquidación automática al 10%.<br>
       </div>
     `;
 
