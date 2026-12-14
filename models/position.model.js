@@ -109,6 +109,27 @@ const PositionSchema = new mongoose.Schema(
       default: 0,
     },
 
+    // Fuente de cotización usada para abrir la posición.
+    priceMode: {
+      type: String,
+      enum: ["simulated", "live"],
+      default: "simulated",
+    },
+
+    // Auditoría cuando se corrige una entrada antigua creada con precio aleatorio incorrecto.
+    priceCorrectionOriginalEntry: {
+      type: Number,
+      default: null,
+    },
+    priceCorrectionOriginalQty: {
+      type: Number,
+      default: null,
+    },
+    priceCorrectionAt: {
+      type: Date,
+      default: null,
+    },
+
     closedAt: {
       type: Date,
       default: null,
