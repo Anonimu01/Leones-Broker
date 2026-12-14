@@ -43,7 +43,7 @@ export const getMyWallet = async (req, res) => {
     const unreal = computeUnrealizedFromPositions(positions);
     const realizedSummary = summarizeClosedPositions(allPositions);
 
-    const balanceOwn = Number(wallet.balanceOwn || 0);
+    const balanceOwn = Number(wallet.balanceOwn ?? wallet.balance ?? user?.balance ?? 0);
     const marginUsed = Number(wallet.marginUsed || 0);
     const credit = Number(wallet.credit || 0);
     const equity = balanceOwn + marginUsed + credit + unreal;
