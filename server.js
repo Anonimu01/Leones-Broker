@@ -1280,16 +1280,23 @@ async function syncLivePnLForSymbol(symbol) {
     if (!matchedRows.length) return;
     const updateTime = new Date();
     for (const pos of matchedRows) {
-      const repaired = await repairLegacySimulatedForexPosition(pos, currentPrice);
+      // Floating P/L must use the executable side that would close the position:
+      // BUY closes at BID, SELL closes at ASK.
+      const executableClose = Number(global.getExecutablePriceForSymbol?.(symbol, pos.side, "close"));
+      const positionMark = Number.isFinite(executableClose) && executableClose > 0
+        ? executableClose
+        : currentPrice;
+
+      const repaired = await repairLegacySimulatedForexPosition(pos, positionMark);
       if (repaired) Object.assign(pos, repaired);
-      const livePnl = computePositionPnl(pos, currentPrice);
+      const livePnl = computePositionPnl(pos, positionMark);
       await Position.updateOne(
         {
           _id: pos._id,
           user: pos.user,
           status: { $in: ["OPEN", "open", "Open"] },
         },
-        { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }
+        { $set: { currentPrice: positionMark, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }
       ).catch(() => null);
     }
 
