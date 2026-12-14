@@ -24,8 +24,9 @@ const WalletSchema = new mongoose.Schema({
 
 // virtuals for convenience
 WalletSchema.virtual("freeMargin").get(function () {
-  // balanceOwn ya excluye el margen reservado; no se vuelve a restar.
-  return (this.balanceOwn || 0) + (this.credit || 0) + (this.pnl || 0);
+  // balanceOwn ya excluye el margen reservado. El crédito no se trata como
+  // saldo propio para autorizar una orden que supere el efectivo disponible.
+  return Math.max((this.balanceOwn || 0) + (this.pnl || 0), 0);
 });
 
 export default mongoose.model("Wallet", WalletSchema);
