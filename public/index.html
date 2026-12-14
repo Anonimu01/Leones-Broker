@@ -4075,7 +4075,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       price: price !== null && price !== undefined ? Number(price) : null,
       change: x.change ?? x.chg ?? x.delta ?? null,
       changePct: x.changePct ?? x.percentChange ?? x.pct ?? null,
-      ts: x.ts ?? x.timestamp ?? Date.now()
+      ts: x.ts ?? x.timestamp ?? x.updatedAt ?? null
     };
   }
 
@@ -5527,7 +5527,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       socket.on('disconnect', r => log('socket disconnected', r));
       socket.on('connect_error', err => warn('socket connect_error', err));
 
-      ['prices_snapshot', 'quotes_snapshot', 'market_quotes', 'price_update', 'ticker', 'symbol_price', 'quotes_update']
+      ['prices_snapshot', 'quotes_snapshot', 'market_quotes', 'price', 'price_update', 'ticker', 'symbol_price', 'quotes_update']
         .forEach(evt => socket.on(evt, ingestQuotes));
 
       ['symbols_update', 'markets_update']
