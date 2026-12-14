@@ -229,6 +229,8 @@ app.locals.priceHandler = priceHandler;
 // Las rutas de trading consultan este mismo proveedor de cotizaciones.
 global.priceHandler = priceHandler;
 global.getCurrentPriceForSymbol = getCurrentPriceForSymbol;
+global.getExecutablePriceForSymbol = getExecutablePriceFromQuote;
+global.resolveLivePrice = resolvePriceWithFallback;
 
 
 
@@ -644,12 +646,51 @@ async function buildMarketPayload() {
   };
 }
 
+function marketQuoteTimestamp(item = {}) {
+  const raw = item.updatedAt ?? item.ts ?? item.timestamp ?? item.t ?? item.raw?.t ?? item.raw?.timestamp;
+  if (raw === null || raw === undefined || raw === "") return null;
+  let timestamp = typeof raw === "number" ? raw : Date.parse(raw);
+  if (!Number.isFinite(timestamp)) return null;
+  if (timestamp > 0 && timestamp < 1e12) timestamp *= 1000;
+  return timestamp;
+}
+
+function isFreshMarketQuote(item = {}, maxAgeMs = Number(process.env.MARKET_QUOTE_MAX_AGE_MS) || 120000) {
+  const timestamp = marketQuoteTimestamp(item);
+  if (!Number.isFinite(timestamp)) return false;
+  const age = Date.now() - timestamp;
+  return age >= -30000 && age <= maxAgeMs;
+}
+
+function getQuoteBid(item = {}) {
+  return toNumber(item.bid ?? item.b ?? item.bp ?? item.raw?.bid ?? item.raw?.b ?? item.raw?.bp);
+}
+
+function getQuoteAsk(item = {}) {
+  return toNumber(item.ask ?? item.a ?? item.ap ?? item.raw?.ask ?? item.raw?.a ?? item.raw?.ap);
+}
+
+function getExecutablePriceFromQuote(item = {}, side = null, action = "mark") {
+  const bid = getQuoteBid(item);
+  const ask = getQuoteAsk(item);
+  const cleanSide = normalizeSide(side);
+  let executable = null;
+
+  if (action === "open" && cleanSide === "BUY") executable = ask;
+  else if (action === "open" && cleanSide === "SELL") executable = bid;
+  else if (action === "close" && cleanSide === "BUY") executable = bid;
+  else if (action === "close" && cleanSide === "SELL") executable = ask;
+
+  if (Number.isFinite(executable) && executable > 0) return executable;
+  if (bid && ask) return (bid + ask) / 2;
+  return extractQuotePrice(item);
+}
+
 function getCurrentPriceForSymbol(symbol) {
   const targetCompact = compactSymbol(symbol);
   if (!targetCompact) return null;
 
   const store = getPriceStore();
-
   for (const [key, item] of Object.entries(store)) {
     const candidates = [key, item?.symbol, item?.label, item?.ticker, item?.tvSymbol, item?.instrument, item?.marketSymbol, item?.asset].filter(Boolean);
     const matched = candidates.some((candidate) => {
@@ -657,7 +698,8 @@ function getCurrentPriceForSymbol(symbol) {
       if (!c) return false;
       return c === targetCompact || c.includes(targetCompact) || targetCompact.includes(c) || sameMarketSymbol(c, targetCompact);
     });
-    if (!matched) continue;
+    if (!matched || !isFreshMarketQuote(item)) continue;
+
     const px = extractQuotePrice(item);
     if (Number.isFinite(px) && px > 0) return px;
   }
@@ -665,26 +707,29 @@ function getCurrentPriceForSymbol(symbol) {
   return null;
 }
 
-async function resolvePriceWithFallback(symbol, body = {}) {
+async function resolvePriceWithFallback(symbol, body = {}, side = null, action = "mark") {
   const direct = normalizePrice(body);
   if (direct) return direct;
+
+  const store = getPriceStore();
+  const found = findBestPriceMatch(symbol, store);
+  if (found && isFreshMarketQuote(found)) {
+    const executable = getExecutablePriceFromQuote(found, side, action);
+    if (Number.isFinite(executable) && executable > 0) return executable;
+  }
 
   const current = getCurrentPriceForSymbol(symbol);
   if (Number.isFinite(current) && current > 0) return current;
 
-  const store = getPriceStore();
-  const found = findBestPriceMatch(symbol, store);
-  const extracted = extractQuotePrice(found || {});
-  if (Number.isFinite(extracted) && extracted > 0) return extracted;
-
-  const fallback = await fetchPolygonLastPrice(symbol);
+  const fallback = await fetchPolygonLastPrice(symbol, side, action);
   if (fallback?.price && Number.isFinite(fallback.price) && fallback.price > 0) {
-    safeStorePrice(symbol, fallback.price, fallback.raw);
+    safeStorePrice(symbol, fallback.price, fallback.raw || fallback);
     return fallback.price;
   }
 
   return null;
 }
+
 
 function isClosedPosition(p = {}) {
   const status = String(p.status || p.state || p.positionStatus || "").toLowerCase().trim();
@@ -2127,10 +2172,7 @@ app.post("/api/trade/open", async (req, res) => {
     // =========================
     // PRICE
     // =========================
-    let price =
-      Number(body.price) ||
-      Number(body.entryPrice) ||
-      getCurrentPriceForSymbol(symbol);
+    const price = await resolvePriceWithFallback(symbol, {}, side, "open");
 
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
@@ -2433,8 +2475,12 @@ function safeStorePrice(symbol, price, rawData = null) {
   const payload = {
     symbol: clean,
     price: numeric,
+    bid: getQuoteBid(rawData || {}),
+    ask: getQuoteAsk(rawData || {}),
     updatedAt: new Date().toISOString(),
+    ts: Date.now(),
     raw: rawData || null,
+    source: rawData?.source || "market-feed",
   };
 
   if (priceHandler?.prices instanceof Map) {
@@ -2447,52 +2493,105 @@ function safeStorePrice(symbol, price, rawData = null) {
     try { updatePriceStore(clean, numeric); } catch (err) { console.warn("updatePriceStore error:", err?.message || err); }
   }
 
+  global.priceCache = global.priceCache || {};
+  global.priceCache[clean] = numeric;
   console.log("📥 PRICE UPDATE:", clean, numeric);
   return true;
 }
 
-async function fetchPolygonLastPrice(symbol) {
+async function fetchPolygonLastPrice(symbol, side = null, action = "mark") {
   try {
     const clean = normalizeSymbol(symbol);
-    if (!clean || !process.env.POLYGON_API_KEY) return null;
-    const polygonSymbol = toPolygonSymbol(clean);
-    if (!polygonSymbol) {
-      console.warn("❌ INVALID POLYGON SYMBOL:", clean);
+    const apiKey = process.env.POLYGON_API_KEY;
+    if (!clean || !apiKey) return null;
+
+    const cryptoBases = ["BTC", "ETH", "SOL", "BNB", "ADA", "XRP", "DOGE", "LTC", "BCH", "AVAX", "DOT", "LINK"];
+    const isForexPair = /^[A-Z]{6}$/.test(clean) &&
+      !cryptoBases.some((base) => clean.startsWith(base) && ["USD", "USDT"].includes(clean.slice(base.length)));
+
+    let url;
+    let polygonSymbol = toPolygonSymbol(clean);
+    if (isForexPair) {
+      const from = clean.slice(0, 3);
+      const to = clean.slice(3, 6);
+      polygonSymbol = `${from}/${to}`;
+      const baseUrl = String(process.env.POLYGON_API_BASE_URL || "https://api.massive.com").replace(/\/+$/, "");
+      url = `${baseUrl}/v1/last_quote/currencies/${from}/${to}?apiKey=${encodeURIComponent(apiKey)}`;
+    } else {
+      const baseUrl = String(process.env.POLYGON_API_BASE_URL || "https://api.massive.com").replace(/\/+$/, "");
+      url = `${baseUrl}/v2/last/trade/${encodeURIComponent(polygonSymbol)}?apiKey=${encodeURIComponent(apiKey)}`;
+    }
+
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      console.warn(`⚠️ Market quote request failed for ${clean}: HTTP ${response.status}`);
       return null;
     }
 
-    const url = `https://api.polygon.io/v2/last/trade/${encodeURIComponent(polygonSymbol)}?apiKey=${encodeURIComponent(process.env.POLYGON_API_KEY)}`;
-    console.log("🌍 FETCH FALLBACK:", polygonSymbol);
+    const data = await response.json();
+    let bid = null;
+    let ask = null;
+    let price = null;
 
-    try {
-      const response = await fetch(url);
-      const data = await response.json();
-      console.log("🌍 FALLBACK RESPONSE:", JSON.stringify(data, null, 2));
-      const price = extractQuotePrice(data);
-      if (price && Number.isFinite(price) && price > 0) {
-        return { price, raw: data, symbol: clean, polygonSymbol };
+    if (isForexPair) {
+      const last = data?.last || data?.results?.last || data?.results || {};
+      bid = getQuoteBid(last);
+      ask = getQuoteAsk(last);
+
+      const cleanSide = normalizeSide(side);
+      if (action === "open" && cleanSide === "BUY") price = ask;
+      else if (action === "open" && cleanSide === "SELL") price = bid;
+      else if (action === "close" && cleanSide === "BUY") price = bid;
+      else if (action === "close" && cleanSide === "SELL") price = ask;
+
+      if (!Number.isFinite(price) || price <= 0) {
+        price = bid && ask ? (bid + ask) / 2 : bid || ask;
       }
-    } catch (e) {
-      console.warn("⚠️ Polygon fallback attempt failed:", e?.message || e);
+    } else {
+      price = extractQuotePrice(data);
+      bid = getQuoteBid(data);
+      ask = getQuoteAsk(data);
     }
 
-    console.warn("❌ FALLBACK PRICE INVALID:", clean);
-    return null;
+    if (!Number.isFinite(price) || price <= 0) {
+      console.warn("❌ No usable real market price returned:", clean, data?.status || data?.error || "");
+      return null;
+    }
+
+    return {
+      price,
+      bid,
+      ask,
+      raw: data,
+      symbol: clean,
+      providerSymbol: polygonSymbol,
+      source: "massive-rest",
+      updatedAt: new Date().toISOString(),
+    };
   } catch (err) {
     console.warn("❌ fetchPolygonLastPrice error:", err?.message || err);
     return null;
   }
 }
 
+
 async function safeAutoSubscribeDefaults() {
   if (!polygonSocket?.subscribe) return;
-  const symbols = ["X:BTCUSD", "X:ETHUSD", "C:EURUSD", "AAPL", "I:SPX"];
-  for (const sym of symbols) {
+
+  const subscriptions = [
+    { symbol: "X:BTCUSD", kind: "trades" },
+    { symbol: "X:ETHUSD", kind: "trades" },
+    { symbol: "EURUSD", kind: "quotes" },
+    { symbol: "AAPL", kind: "trades" },
+    { symbol: "I:SPX", kind: "trades" },
+  ];
+
+  for (const item of subscriptions) {
     try {
-      polygonSocket.subscribe(sym, "trades");
-      console.log("🔥 AUTO SUBSCRIBED:", sym);
+      polygonSocket.subscribe(item.symbol, item.kind);
+      console.log("🔥 AUTO SUBSCRIBED:", item.symbol, item.kind);
     } catch (subErr) {
-      console.warn("❌ AUTO SUBSCRIBE ERROR:", sym, subErr?.message || subErr);
+      console.warn("❌ AUTO SUBSCRIBE ERROR:", item.symbol, subErr?.message || subErr);
     }
   }
 }
@@ -2732,98 +2831,36 @@ app.use(express.static(staticPath));
 
  app.get("/api/price", async (req, res) => {
   try {
-    const rawSymbol = String(
-      req.query.symbol || req.query.tvSymbol || req.query.selectedSymbol || ""
-    );
+    const rawSymbol = String(req.query.symbol || req.query.tvSymbol || req.query.selectedSymbol || "");
     const symbol = normalizeSymbol(rawSymbol);
 
     if (!symbol) {
       return res.status(400).json({ ok: false, error: "Símbolo requerido" });
     }
 
-    // 🔥 AUTO-SEED TOTAL
-    forcePriceExists(symbol);
-
-    let found = null;
-
-    try {
-      if (priceHandler?.prices) {
-        const store =
-          priceHandler.prices instanceof Map
-            ? Object.fromEntries(priceHandler.prices.entries())
-            : priceHandler.prices;
-
-        found = findBestPriceMatch(symbol, store || {});
-      }
-
-      if (!found) {
-        found = findBestPriceMatch(symbol, getPriceStore?.() || {});
-      }
-    } catch (err) {
-      console.warn("❌ STORE SEARCH ERROR:", err?.message || err);
+    // La API solo entrega cotizaciones del proveedor. Nunca genera precios ficticios.
+    const price = await resolvePriceWithFallback(symbol, {}, null, "mark");
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: `No hay una cotización real disponible para ${symbol}. Verifica la conexión y el acceso de datos del proveedor.`,
+        symbol,
+      });
     }
 
-    let price = null;
-
-    if (found) {
-      price =
-        Number(found?.price) ||
-        Number(found?.currentPrice) ||
-        Number(found?.lastPrice) ||
-        Number(found?.last) ||
-        Number(found?.close) ||
-        Number(found?.raw?.price) ||
-        Number(found?.raw?.p) ||
-        Number(found?.raw?.lp) ||
-        Number(found?.raw?.last) ||
-        Number(found?.raw?.close) ||
-        Number(found?.bid) ||
-        Number(found?.ask) ||
-        null;
-    }
-
-    // 🔥 FIX 1: usar motor fake local si no hay precio
-    if (!price || !Number.isFinite(price) || price <= 0) {
-      price = global.getFakePrice?.(symbol);
-      if (price && Number.isFinite(price) && price > 0) {
-        safeStorePrice(symbol, price, found?.raw || null);
-      }
-    }
-
-    // 🔥 FIX 2: mantener respaldo externo si existe
-    if (!price || !Number.isFinite(price) || price <= 0) {
-      try {
-        const fallback = await fetchPolygonLastPrice(symbol);
-        const fallbackPrice = Number(fallback?.price);
-
-        if (Number.isFinite(fallbackPrice) && fallbackPrice > 0) {
-          price = fallbackPrice;
-          safeStorePrice(symbol, fallbackPrice, fallback?.raw || null);
-        }
-      } catch (err) {
-        console.warn("❌ FALLBACK ERROR:", err?.message || err);
-      }
-    }
-
-    // 🔥 FIX 3: garantía final absoluta
-    if (!price || !Number.isFinite(price) || price <= 0) {
-      price = forcePriceExists(symbol) || global.getFakePrice?.(symbol);
-
-      if (!price || !Number.isFinite(price) || price <= 0) {
-        price = 50 + Math.random() * 1000;
-      }
-
-      safeStorePrice(symbol, price, found?.raw || null);
-    }
-
+    const found = findBestPriceMatch(symbol, getPriceStore());
     return res.json({
       ok: true,
       symbol,
-      price: Number(price),
-      currentPrice: Number(price),
-      last: Number(price),
-      close: Number(price),
-      updatedAt: found?.updatedAt || new Date().toISOString(),
+      price,
+      currentPrice: price,
+      last: price,
+      close: price,
+      bid: found ? getQuoteBid(found) : null,
+      ask: found ? getQuoteAsk(found) : null,
+      updatedAt: found?.updatedAt || found?.ts || new Date().toISOString(),
+      source: found?.source || "massive-rest",
     });
   } catch (err) {
     console.error("Error /api/price:", err);
