@@ -2113,10 +2113,14 @@ app.post("/api/trade/open", async (req, res) => {
     let price =
       Number(body.price) ||
       Number(body.entryPrice) ||
-      getSimulatedPrice(symbol);
+      getCurrentPriceForSymbol(symbol);
 
     if (!Number.isFinite(price) || price <= 0) {
-      price = getSimulatedPrice(symbol);
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No hay una cotización válida para abrir esta operación.",
+      });
     }
 
     // =========================
