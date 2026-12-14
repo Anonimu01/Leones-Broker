@@ -23,7 +23,11 @@ function getLivePriceSafe(symbol, positionSide = null, action = "mark") {
     const bid = Number(direct?.bid ?? direct?.raw?.b ?? direct?.raw?.bp);
     const ask = Number(direct?.ask ?? direct?.raw?.a ?? direct?.raw?.ap);
     const sideName = String(positionSide || "").toUpperCase();
-    const sidePrice = sideName === "BUY" ? ask : sideName === "SELL" ? bid : null;
+    const sidePrice = sideName === "BUY"
+      ? (action === "close" ? bid : ask)
+      : sideName === "SELL"
+        ? (action === "close" ? ask : bid)
+        : null;
     if (Number.isFinite(sidePrice) && sidePrice > 0) return sidePrice;
 
     const directPrice = Number(direct?.price ?? direct);
@@ -147,7 +151,7 @@ router.post("/close", authMiddleware, async (req, res) => {
 
     // El precio del servidor es prioritario; el del navegador solo respalda
     // símbolos sin cotización cargada en el proveedor del servidor.
-    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side) ||
+    const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side, "close") ||
       await global.resolveLivePrice?.(position.symbol || body.symbol, {}, position.side, "close");
     const suppliedPrice = body.priceSource === "last-known" ? null : Number(body.price ?? body.currentPrice);
     const storedPrice = getFreshStoredPrice(position);
