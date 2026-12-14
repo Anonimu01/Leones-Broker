@@ -7078,15 +7078,17 @@ window.addEventListener('load', () => {
 });
 
 /* =========================
-   🔥 REFRESH GLOBAL
+   REFRESH VISUAL LIGERO
+   Los precios, cuenta y posiciones se actualizan mediante el refresco
+   principal y Socket.IO. No volver a solicitar datos ni reconstruir paneles
+   cada 5 segundos desde este temporizador.
 ========================= */
 setInterval(() => {
   try {
-    renderBottomPanelsWrapper();
     syncOrderFields();
     updateFloatingTrades();
   } catch (e) {}
-}, 5000);
+}, 15000);
 
 log('EXT2 real loaded');
 })();
@@ -7323,31 +7325,8 @@ function showOnlyPanel(id) {
     container.style.height = "100vh";
   }
 
-  /* =========================
-     🔥 VELAS MÁS FLUIDAS
-  ========================= */
-  let lastQuotesOk = true;
-  let updatingQuotes = false;
-
-  setInterval(async () => {
-    const api = ext();
-
-    if (updatingQuotes) return;
-    if (!api || typeof api.loadRealQuotes !== "function") return;
-
-    updatingQuotes = true;
-
-    try {
-      await api.loadRealQuotes();
-      lastQuotesOk = true;
-    } catch (e) {
-      console.warn("[LEONES] loadRealQuotes error:", e);
-      lastQuotesOk = false;
-    }
-
-    updatingQuotes = false;
-
-  }, 5000);
+  /* Las cotizaciones ya se actualizan por startAutoRefresh y Socket.IO.
+     Se elimina el segundo sondeo de 5 segundos para evitar peticiones duplicadas. */
 
   /* =========================
      🔥 RESPONSIVE
