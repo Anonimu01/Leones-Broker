@@ -5545,6 +5545,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         renderSymbolsGrid();
         const meta = getActiveSymbolMeta();
         if (meta) renderSymbolDetails(meta);
+        renderBottomPanels();
       };
 
       const ingestSymbols = (payload) => {
