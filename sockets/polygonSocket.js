@@ -34,6 +34,7 @@ export default class PolygonSocket extends EventEmitter {
     this.authenticated = new Set();
     this.notifiedOpen = new Set();
     this.subscriptions = new Map();
+    this.sentSubscriptions = new Map();
     this.reconnectTimers = new Map();
   }
 
@@ -89,9 +90,14 @@ export default class PolygonSocket extends EventEmitter {
     if (!ws || ws.readyState !== WebSocket.OPEN || !this.authenticated.has(market)) return;
 
     const pending = this.subscriptions.get(market) || new Set();
+    if (!this.sentSubscriptions.has(market)) this.sentSubscriptions.set(market, new Set());
+    const sent = this.sentSubscriptions.get(market);
+
     for (const topic of pending) {
+      if (sent.has(topic)) continue;
       try {
         ws.send(JSON.stringify({ action: "subscribe", params: topic }));
+        sent.add(topic);
       } catch (error) {
         this._notifyError(error, market);
       }
@@ -130,6 +136,7 @@ export default class PolygonSocket extends EventEmitter {
     this.ws[market] = ws;
     this.authenticated.delete(market);
     this.notifiedOpen.delete(market);
+    this.sentSubscriptions.set(market, new Set());
 
     ws.on("open", () => {
       if (this.apiKey) {
@@ -173,6 +180,7 @@ export default class PolygonSocket extends EventEmitter {
     ws.on("close", (code, reason) => {
       this.authenticated.delete(market);
       this.notifiedOpen.delete(market);
+      this.sentSubscriptions.set(market, new Set());
       try { this.onClose?.({ market, code, reason: reason?.toString?.() || "" }); } catch {}
       this._scheduleReconnect(market);
     });
@@ -273,6 +281,7 @@ export default class PolygonSocket extends EventEmitter {
     if (!topic) return false;
 
     this.subscriptions.get(market)?.delete(topic);
+    this.sentSubscriptions.get(market)?.delete(topic);
     const ws = this.ws[market];
     if (ws && ws.readyState === WebSocket.OPEN && this.authenticated.has(market)) {
       ws.send(JSON.stringify({ action: "unsubscribe", params: topic }));
