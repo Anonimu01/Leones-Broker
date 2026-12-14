@@ -235,7 +235,8 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const userId = user?._id || user?.id;
 
     const position = await Position.findById(positionId).session(session);
-    if (!position) throw new Error("position_not_found");
+    const ownerId = position?.user?._id || position?.user;
+    if (!position || String(ownerId) !== String(userId)) throw new Error("position_not_found");
 
     const exit = normalizePrice(closePrice);
     if (!exit) {
