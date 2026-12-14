@@ -753,7 +753,7 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   // El margen reservado ya pertenece al balance; no se suma al patrimonio.
   const equity = balanceOwn + marginUsed + pnl + credit;
   const displayedBalance = balanceOwn + pnl;
-  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
+  const freeMargin = Math.max(balanceOwn + pnl, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
     balance: displayedBalance,
