@@ -14,56 +14,8 @@ function normalizeSymbol(symbol = "") {
 }
 
 function getLivePriceSafe(symbol, positionSide = null, action = "mark") {
-  try {
-    const handler = global.priceHandler;
-    const executable = Number(global.getExecutablePriceForSymbol?.(symbol, positionSide, action));
-    if (Number.isFinite(executable) && executable > 0) return executable;
-
-    const direct = handler?.getPrice?.(symbol);
-    const bid = Number(direct?.bid ?? direct?.raw?.b ?? direct?.raw?.bp);
-    const ask = Number(direct?.ask ?? direct?.raw?.a ?? direct?.raw?.ap);
-    const sideName = String(positionSide || "").toUpperCase();
-    const sidePrice = sideName === "BUY"
-      ? (action === "close" ? bid : ask)
-      : sideName === "SELL"
-        ? (action === "close" ? ask : bid)
-        : null;
-    if (Number.isFinite(sidePrice) && sidePrice > 0) return sidePrice;
-
-    const directPrice = Number(direct?.price ?? direct);
-    if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
-
-    const centralPrice = Number(global.getCurrentPriceForSymbol?.(symbol));
-    if (Number.isFinite(centralPrice) && centralPrice > 0) return centralPrice;
-
-    const store = handler?.prices;
-    if (!store) return null;
-    const target = normalizeSymbol(symbol);
-    const entries = store instanceof Map ? Array.from(store.entries()) : Object.entries(store);
-
-    for (const [key, val] of entries) {
-      const candidates = [
-        normalizeSymbol(key),
-        normalizeSymbol(val?.symbol),
-        normalizeSymbol(val?.ticker),
-        normalizeSymbol(val?.raw?.symbol),
-      ].filter(Boolean);
-      if (!candidates.some((candidate) => candidate === target)) continue;
-
-      const side = String(positionSide || "").toUpperCase();
-      const executable = side === "BUY"
-        ? (val?.bid ?? val?.raw?.bid ?? val?.raw?.bp)
-        : side === "SELL"
-          ? (val?.ask ?? val?.raw?.ask ?? val?.raw?.ap)
-          : null;
-      const price = Number(executable) || Number(val?.price) || Number(val?.last) || Number(val?.close);
-      if (Number.isFinite(price) && price > 0) return price;
-    }
-    return null;
-  } catch (err) {
-    console.error("PRICE FETCH ERROR:", err);
-    return null;
-  }
+  const executable = Number(global.getExecutablePriceForSymbol?.(symbol, positionSide, action));
+  return Number.isFinite(executable) && executable > 0 ? executable : null;
 }
 
 function getUserId(user) {
@@ -153,10 +105,15 @@ router.post("/close", authMiddleware, async (req, res) => {
     // símbolos sin cotización cargada en el proveedor del servidor.
     const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side, "close") ||
       await global.resolveLivePrice?.(position.symbol || body.symbol, {}, position.side, "close");
-    const suppliedPrice = body.priceSource === "last-known" ? null : Number(body.price ?? body.currentPrice);
+    const suppliedPrice = Number(body.price ?? body.currentPrice);
+    const suppliedTimestamp = Number(body.priceTimestamp);
+    const suppliedAge = Date.now() - suppliedTimestamp;
+    const suppliedQuoteIsFresh = body.priceSource === "live" &&
+      Number.isFinite(suppliedPrice) && suppliedPrice > 0 &&
+      Number.isFinite(suppliedTimestamp) && suppliedAge >= 0 && suppliedAge <= 120000;
     const storedPrice = getFreshStoredPrice(position);
     const price = Number(serverQuote) > 0 ? Number(serverQuote) :
-      (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
+      (suppliedQuoteIsFresh ? suppliedPrice : null) ||
       storedPrice;
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
