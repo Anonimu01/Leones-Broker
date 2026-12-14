@@ -276,9 +276,9 @@ function getSimulatedMarketConfig(symbol) {
     TSLA: 250.00, NVDA: 900.00
   };
   const isCrypto = /^(BTC|ETH|SOL|BNB|ADA|XRP|DOGE|LTC|BCH|AVAX|DOT|LINK)/.test(clean);
-  const isForex = /^[A-Z]{6}$/.test(clean) && !isCrypto;
-  const isJpy = isForex && clean.endsWith("JPY");
   const isMetal = /^(XAU|XAG)/.test(clean);
+  const isForex = /^[A-Z]{6}$/.test(clean) && !isCrypto && !isMetal;
+  const isJpy = isForex && clean.endsWith("JPY");
   const basePrice = basePrices[clean] ??
     (isForex ? (isJpy ? 150 : 1.00000) : isCrypto ? 100 : 100);
   const decimals = isJpy ? 3 : isForex ? 5 : basePrice >= 1000 ? 2 : 4;
