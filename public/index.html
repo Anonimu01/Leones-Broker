@@ -5587,6 +5587,9 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       symbol: meta.symbol,
       tvSymbol: meta.tvSymbol || meta.symbol,
       side,
+      direction: side,
+      qty: size,
+      amount: size,
       positionSize: size,
       notional: size,
       leverage: lev,
@@ -5597,8 +5600,14 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
     if (typeof NS.placeOrder === 'function') {
       const res = await NS.placeOrder({
+        symbol: meta.symbol,
+        tvSymbol: meta.tvSymbol || meta.symbol,
         side,
+        direction: side,
+        qty: size,
+        amount: size,
         positionSize: size,
+        notional: size,
         leverage: lev,
         type: orderType,
         orderType,
