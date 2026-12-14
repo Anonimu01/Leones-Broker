@@ -17,7 +17,9 @@ const WalletSchema = new mongoose.Schema({
 
   // campos opcionales para reporting
   pnl: { type: Number, default: 0 },
-  equityReported: { type: Number, default: 0 }
+  equityReported: { type: Number, default: 0 },
+  // 1 = saldo ya descontó el margen de todas las posiciones abiertas existentes.
+  marginAccountingVersion: { type: Number, default: 0 }
 }, { timestamps: true });
 
 // virtuals for convenience
