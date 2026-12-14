@@ -6811,39 +6811,6 @@ function getActiveSymbol() {
 }
 
 /* =========================
-   🔥 UNIVERSAL PRICE ENGINE
-========================= */
-function generatePrice(symbol = "") {
-  symbol = normalizeSymbol(symbol);
-
-  if (!symbol) {
-    return 100;
-  }
-
-  if (symbol.includes("BTC")) return 60000 + Math.random() * 3000;
-  if (symbol.includes("ETH")) return 3000 + Math.random() * 200;
-  if (symbol.includes("SOL")) return 140 + Math.random() * 20;
-  if (symbol.includes("BNB")) return 550 + Math.random() * 40;
-
-  if (symbol.includes("EURUSD")) return 1.08 + Math.random() * 0.01;
-  if (symbol.includes("GBPUSD")) return 1.27 + Math.random() * 0.02;
-  if (symbol.includes("USDJPY")) return 150 + Math.random() * 2;
-
-  if (symbol.includes("GOLD")) return 2400 + Math.random() * 50;
-  if (symbol.includes("SILVER")) return 29 + Math.random() * 3;
-  if (symbol.includes("OIL")) return 78 + Math.random() * 6;
-
-  if (symbol.includes("AAPL")) return 190 + Math.random() * 10;
-  if (symbol.includes("TSLA")) return 250 + Math.random() * 20;
-  if (symbol.includes("NVDA")) return 900 + Math.random() * 30;
-
-  if (symbol.includes("NAS")) return 18500 + Math.random() * 300;
-  if (symbol.includes("SPX")) return 5200 + Math.random() * 100;
-
-  return 50 + Math.random() * 2000;
-}
-
-/* =========================
    GET REAL MARKET PRICE
    No usa precios aleatorios ni caché de otro símbolo.
 ========================= */
