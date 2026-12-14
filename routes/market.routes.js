@@ -64,7 +64,6 @@ export default function marketRoutesFactory(deps = {}) {
 
   const priceHandler = deps.priceHandler || global.priceHandler;
 
-  const SAFE_FALLBACK = true;
 
   function getStore() {
     const raw = priceHandler?.prices;
@@ -100,9 +99,6 @@ export default function marketRoutesFactory(deps = {}) {
     return null;
   }
 
-  function fallbackPrice() {
-    return Number((100 + Math.random() * 20).toFixed(6));
-  }
 
   // =========================
   // GET PRICE
@@ -120,9 +116,6 @@ export default function marketRoutesFactory(deps = {}) {
 
     let price = findPrice(symbol);
 
-    if (!price && SAFE_FALLBACK) {
-      price = fallbackPrice();
-    }
 
     if (!price) {
       return res.status(404).json({
@@ -137,7 +130,7 @@ export default function marketRoutesFactory(deps = {}) {
       ok: true,
       symbol,
       price: Number(price.toFixed(6)),
-      source: "live",
+      source: "price_handler",
     });
   });
 
@@ -159,9 +152,6 @@ export default function marketRoutesFactory(deps = {}) {
         price = findPrice(symbol);
       }
 
-      if (!price && SAFE_FALLBACK) {
-        price = fallbackPrice();
-      }
 
       await updateLivePrice({ symbol, price });
 
