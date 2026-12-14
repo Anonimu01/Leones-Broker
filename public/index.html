@@ -1748,6 +1748,22 @@ if (window.__LEONES_BOOTED__) {
       const pnlEl = document.getElementById('pnlEl');
       if (pnlEl) pnlEl.textContent = pnl !== null && pnl !== undefined ? Number(pnl).toLocaleString('es-DO') : '--';
 
+      // Resultado realizado de operaciones cerradas: ganancias menos pérdidas.
+      const totalProfit = Number(safeAccount.totalProfit ?? 0);
+      const totalLoss = Number(safeAccount.totalLoss ?? 0);
+      const netProfitLoss = Number(safeAccount.netProfitLoss ?? (totalProfit - totalLoss));
+      const pnlProfitEl = document.getElementById('pnlProfit');
+      const pnlLossEl = document.getElementById('pnlLoss');
+      const pnlTotalEl = document.getElementById('pnlTotal');
+      const pnlClosedEl = document.getElementById('pnlClosedTrades');
+      if (pnlProfitEl) pnlProfitEl.textContent = formatMoney(totalProfit);
+      if (pnlLossEl) pnlLossEl.textContent = formatMoney(totalLoss);
+      if (pnlTotalEl) {
+        pnlTotalEl.textContent = formatMoney(netProfitLoss);
+        pnlTotalEl.style.color = netProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
+      }
+      if (pnlClosedEl) pnlClosedEl.textContent = String(Number(safeAccount.closedTrades ?? 0));
+
       const privBal = document.getElementById('priv_balance_full');
       if (privBal) privBal.textContent = balance !== null && balance !== undefined ? formatMoney(balance) : '--';
 
@@ -3152,7 +3168,13 @@ if (resetForm) {
           <div class="card"><div class="muted">Balance Total</div><div class="value" id="balanceTotal">—</div><div class="muted" style="margin-top:6px">Estado en tiempo real</div></div>
           <div class="card"><div class="muted">Inversiones Activas</div><div class="value" id="activeInvestments">—</div><div class="muted" style="margin-top:6px">Posiciones: <strong id="pos-count">0</strong></div></div>
           <div class="card"><div class="muted">Efectivo Disponible</div><div class="value" id="cashAvail">—</div><div class="muted" style="margin-top:6px">Listo para operar</div></div>
-          <div class="card"><div class="muted">Ganancia / Pérdida</div><div class="value" id="pnlTotal">—</div><div class="muted" style="margin-top:6px">Este mes</div></div>
+          <div class="card">
+            <div class="muted">Resultado neto acumulado</div>
+            <div class="value" id="pnlTotal">—</div>
+            <div class="muted" style="margin-top:6px">Ganancias: <strong id="pnlProfit" style="color:#00ff88">—</strong></div>
+            <div class="muted" style="margin-top:3px">Pérdidas: <strong id="pnlLoss" style="color:#ff5b5b">—</strong></div>
+            <div class="muted" style="margin-top:3px">Operaciones cerradas: <strong id="pnlClosedTrades">0</strong></div>
+          </div>
         </div>
 
         <div>
@@ -4448,6 +4470,44 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   function syncAccountView(account = {}) {
     const safeAccount = account && typeof account === 'object' ? account : {};
     state.account = safeAccount;
+
+    // No mezclar P/L flotante con operaciones cerradas. Si el servidor no envía
+    // el resumen, se reconstruye desde allPositions como respaldo.
+    const closedRows = Array.isArray(safeAccount.allPositions)
+      ? safeAccount.allPositions.filter(isClosedPosition)
+      : [];
+    let totalProfit = Number(safeAccount.totalProfit);
+    let totalLoss = Number(safeAccount.totalLoss);
+    let closedTrades = Number(safeAccount.closedTrades);
+    if (!Number.isFinite(totalProfit) || !Number.isFinite(totalLoss)) {
+      totalProfit = 0;
+      totalLoss = 0;
+      closedTrades = 0;
+      for (const position of closedRows) {
+        closedTrades += 1;
+        const candidates = [position.realizedPnl, position.profit, position.pnl]
+          .filter(value => value !== null && value !== undefined && value !== '')
+          .map(Number).filter(Number.isFinite);
+        const realized = candidates.find(value => value !== 0) ?? candidates[0] ?? 0;
+        if (realized > 0) totalProfit += realized;
+        else if (realized < 0) totalLoss += Math.abs(realized);
+      }
+    }
+    totalProfit = Math.round(totalProfit * 100) / 100;
+    totalLoss = Math.round(totalLoss * 100) / 100;
+    const netProfitLoss = Math.round((totalProfit - totalLoss) * 100) / 100;
+
+    const profitEl = document.getElementById('pnlProfit');
+    const lossEl = document.getElementById('pnlLoss');
+    const netEl = document.getElementById('pnlTotal');
+    const closedEl = document.getElementById('pnlClosedTrades');
+    if (profitEl) profitEl.textContent = formatMoney(totalProfit, safeAccount.currency || DEFAULT_CURRENCY);
+    if (lossEl) lossEl.textContent = formatMoney(totalLoss, safeAccount.currency || DEFAULT_CURRENCY);
+    if (netEl) {
+      netEl.textContent = formatMoney(netProfitLoss, safeAccount.currency || DEFAULT_CURRENCY);
+      netEl.style.color = netProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
+    }
+    if (closedEl) closedEl.textContent = String(Number.isFinite(closedTrades) ? closedTrades : closedRows.length);
 
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
