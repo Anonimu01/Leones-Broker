@@ -142,7 +142,7 @@ async function recalc(userId, session) {
   wallet.marginUsed = margin;
   wallet.pnl = pnl;
   wallet.equity = wallet.balanceOwn + margin + pnl + wallet.credit;
-  wallet.freeMargin = wallet.balanceOwn + pnl + wallet.credit;
+  wallet.freeMargin = Math.max(wallet.balanceOwn + pnl, 0);
 
   await wallet.save({ session });
 }
@@ -326,7 +326,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const marginUsed = roundUSD(Number(updatedWallet?.marginUsed) || 0);
     const credit = roundUSD(Number(updatedWallet?.credit) || 0);
     const equity = roundUSD(balanceOwn + marginUsed + openPnl + credit);
-    const freeMargin = roundUSD(Math.max(balanceOwn + openPnl + credit, 0));
+    const freeMargin = roundUSD(Math.max(balanceOwn + openPnl, 0));
 
     const account = {
       balance: displayedBalance,
