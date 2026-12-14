@@ -130,14 +130,17 @@ async function recalc(userId, session) {
   }).session(session);
 
   let margin = 0;
+  let marginMovedToReserve = 0;
   let pnl = 0;
   for (const p of positions) {
     margin += Number(p.marginReserved || 0);
+    marginMovedToReserve += Number(p.marginReservedOwn || 0) + Number(p.marginReservedCredit || 0);
     pnl += Number(p.pnl || 0);
   }
 
   wallet.marginUsed = margin;
-  wallet.equity = wallet.balanceOwn + margin + pnl + wallet.credit;
+  wallet.marginMovedToReserve = marginMovedToReserve;
+  wallet.equity = wallet.balanceOwn + marginMovedToReserve + pnl + wallet.credit;
   wallet.freeMargin = Math.max(wallet.equity - margin, 0);
   wallet.marginLevel = margin > 0 ? (wallet.equity / margin) * 100 : 0;
   await wallet.save({ session });
