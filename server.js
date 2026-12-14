@@ -27,6 +27,7 @@ import accountRoutes from "./routes/account.routes.js";
 import passwordRoutes from "./routes/password.routes.js";
 import withdrawRoutes from "./routes/withdraw.routes.js";
 import { startRiskWatcher } from "./jobs/risk.job.js";
+import { summarizeClosedPositions } from "./utils/pnl-summary.js";
 
 import PolygonSocket from "./sockets/polygonSocket.js";
 import PriceHandler from "./utils/priceHandler.js";
@@ -852,11 +853,13 @@ async function buildAccountForUser(userDoc) {
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
   const openPnl = (openPositions || []).reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0);
+  const realizedSummary = summarizeClosedPositions(allPositions);
   const normalizedWallet = normalizeWalletSnapshot(walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance } : { balanceOwn: balance, balance }, openPnl);
 
   return {
     account: {
       ...normalizedWallet,
+      ...realizedSummary,
       name:
       userDoc.name ||
       userDoc.username ||
@@ -957,6 +960,12 @@ function buildEmptyAccountPayload(userDoc) {
       recentTransactions: [],
       transactions: [],
       openPnl: 0,
+      totalProfit: 0,
+      totalLoss: 0,
+      netProfitLoss: 0,
+      closedTrades: 0,
+      winningTrades: 0,
+      losingTrades: 0,
     },
     user: userDoc?.toObject ? userDoc.toObject() : userDoc || null,
     wallet: walletSnapshot,
