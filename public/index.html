@@ -1605,13 +1605,13 @@ if (window.__LEONES_BOOTED__) {
       if (res.status === 401) {
         clearSession();
         safeDisconnectSocket();
-        const msg = (data && (data.msg || data.error || data.message)) || 'Unauthorized';
+        const msg = (data && (data.message || data.msg || data.error)) || 'Unauthorized';
         const err = new Error(msg);
         err.status = 401;
         err.body = data;
         throw err;
       }
-      const msg = (data && (data.msg || data.error || data.message)) || (typeof data === 'string' ? data : 'API error');
+      const msg = (data && (data.message || data.msg || data.error)) || (typeof data === 'string' ? data : 'API error');
       const err = new Error(msg);
       err.status = res.status;
       err.body = data;
