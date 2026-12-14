@@ -1770,7 +1770,7 @@ if (window.__LEONES_BOOTED__) {
       const headerBalance = document.getElementById('headerCurrentBalance');
       const currency = safeAccount.currency || DEFAULT_CURRENCY;
       if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, currency);
-      if (headerLoss) headerLoss.textContent = formatMoney(-Math.abs(totalLoss), currency);
+      if (headerLoss) headerLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, currency) : formatMoney(0, currency);
       if (headerBalance) headerBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, currency) : '--';
 
       const privBal = document.getElementById('priv_balance_full');
@@ -4530,7 +4530,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const headerBalance = document.getElementById('headerCurrentBalance');
     const headerCurrency = safeAccount.currency || DEFAULT_CURRENCY;
     if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, headerCurrency);
-    if (headerLoss) headerLoss.textContent = formatMoney(-Math.abs(totalLoss), headerCurrency);
+    if (headerLoss) headerLoss.textContent = totalLoss > 0 ? '-' + formatMoney(totalLoss, headerCurrency) : formatMoney(0, headerCurrency);
 
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
