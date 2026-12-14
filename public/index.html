@@ -5088,6 +5088,25 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     syncOrderFields();
   }
 
+  function orderWasAccepted(result) {
+    if (!result || result.success === false || result.ok === false || result.error) return false;
+    const status = Number(result.statusCode ?? result.status);
+    if (Number.isFinite(status) && status >= 400) return false;
+    return true;
+  }
+
+  function clearOrderAmountInputs(inputs) {
+    LAST_AMOUNT = null;
+    (inputs || []).forEach(input => {
+      if (input) input.value = '';
+    });
+    const topAmount = document.getElementById('brokerOrderSize');
+    const bottomAmount = document.getElementById('brokerOrderSizeBottom');
+    if (topAmount) topAmount.value = '';
+    if (bottomAmount) bottomAmount.value = '';
+    renderMargin();
+  }
+
   function submitOrder(direction) {
     const side = String(direction || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
     const symbolMeta = getActiveSymbolMeta();
@@ -5109,10 +5128,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       return Promise.resolve(null);
     }
 
-    LAST_AMOUNT = String(amount);
-
     const amountInputs = [document.getElementById('brokerOrderSize'), document.getElementById('brokerOrderSizeBottom')].filter(Boolean);
-    amountInputs.forEach(input => (input.value = amount));
 
     const typeInputs = [document.getElementById('order-type'), document.getElementById('order-type-bottom')].filter(Boolean);
     typeInputs.forEach(input => (input.value = type));
@@ -5128,6 +5144,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       try {
         if (typeof window.__LEONES_BROKER_EXT2?.placeOrder === 'function') {
           const result = await window.__LEONES_BROKER_EXT2.placeOrder(side);
+          if (!orderWasAccepted(result)) return result;
+          clearOrderAmountInputs(amountInputs);
           return result;
         }
 
@@ -5140,6 +5158,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
             type,
             price: Number.isFinite(price) ? price : null
           });
+          if (!orderWasAccepted(result)) return result;
+          clearOrderAmountInputs(amountInputs);
           return result;
         }
 
@@ -5150,6 +5170,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
             side,
             Number.isFinite(price) ? price : null
           );
+          if (!orderWasAccepted(result)) return result;
+          clearOrderAmountInputs(amountInputs);
           return result;
         }
 
