@@ -6827,7 +6827,7 @@ function getUser() {
    PLACE ORDER
 ========================= */
 async function placeOrder(input) {
-  if (sendingOrder) return;
+  if (sendingOrder) return { ok: false, error: "order_in_progress" };
 
   try {
     sendingOrder = true;
@@ -6841,7 +6841,9 @@ async function placeOrder(input) {
       side = input;
       symbol = getActiveSymbol();
       amount = Number(
-        document.getElementById("brokerOrderSize")?.value || 0
+        document.getElementById("brokerOrderSize")?.value ||
+        document.getElementById("brokerOrderSizeBottom")?.value ||
+        0
       );
       type = "market";
     } else {
@@ -7434,18 +7436,28 @@ async function forceTrade(direction) {
   }
 
   try {
-    // Una sola ruta de ejecución: evita duplicar la orden con un segundo fetch.
-    const result = await api.placeOrder(String(direction).toUpperCase());
+    // Enviar el monto capturado explícitamente: funciona igual desde ambos campos.
+    // placeOrder realiza una sola petición al backend y devuelve su confirmación.
+    const result = await api.placeOrder({
+      side: String(direction).toUpperCase(),
+      symbol,
+      amount,
+      type: "market"
+    });
     if (!result || result.success === false || result.ok === false || result.error) {
       return result;
     }
 
+    // Limpiar únicamente después de la confirmación exitosa del servidor.
     LAST_AMOUNT = null;
     [topAmount, bottomAmount].forEach(input => {
-      if (input) input.value = "";
+      if (input) {
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
     });
-    document.getElementById("brokerOrderSize")?.dispatchEvent(new Event("input", { bubbles: true }));
-    document.getElementById("brokerOrderSizeBottom")?.dispatchEvent(new Event("input", { bubbles: true }));
+    if (typeof renderMargin === "function") renderMargin();
     return result;
   } catch (err) {
     console.error("[LEONES] Error al enviar la orden:", err);
