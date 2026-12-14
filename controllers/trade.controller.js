@@ -37,6 +37,10 @@ function normalizeSide(value) {
   return side === "SELL" ? "SELL" : "BUY";
 }
 
+function getUserId(user) {
+  return user?._id || user?.id || user?.userId || user?.sub || null;
+}
+
 // =======================
 // 🔥 GLOBAL PRICE CACHE (CRÍTICO)
 // =======================
@@ -151,7 +155,7 @@ export const openTrade = async ({ user, order }) => {
   session.startTransaction();
 
   try {
-    const userId = user?._id || user?.id;
+    const userId = getUserId(user);
     if (!userId) throw new Error("invalid_user");
 
     let { symbol, side, quantity, price, type } = order;
@@ -160,42 +164,50 @@ export const openTrade = async ({ user, order }) => {
     side = normalizeSide(side);
     quantity = Number(quantity);
 
-    // =========================
-    // 🔥 PRICE ENGINE ROBUSTO
-    // =========================
-    let entryPrice = normalizePrice(price);
-
-    // 1. precio desde frontend
-    if (entryPrice) {
-      priceCache[symbol] = entryPrice;
+    if (!symbol || !Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error("invalid_order");
     }
 
-    // 2. cache
-    if (!entryPrice) {
-      entryPrice = normalizePrice(priceCache[symbol]);
-    }
-
-    // 3. market engine
-    if (!entryPrice) {
-      entryPrice = getMarketPrice(symbol);
-    }
-
-    // 4. FALLBACK FINAL (EVITA CRASH)
-    if (!entryPrice) {
-      console.warn("⚠️ fallback price usado:", symbol);
-      entryPrice = 1; // evita bloqueo total del sistema
-    }
+    // No abrir operaciones con un precio inventado. Se usa el precio enviado
+    // por el flujo de ejecución o la última cotización conocida por el servidor.
+    let entryPrice = normalizePrice(price) || getMarketPrice(symbol);
+    if (!entryPrice) throw new Error("live_quote_unavailable");
 
     priceCache[symbol] = entryPrice;
 
     const wallet = await getOrCreateWallet(userId, session);
+    const leverageValue = Number(wallet.leverageFactor ?? user?.leverageFactor ?? 1);
+    const leverage = Number.isFinite(leverageValue) && leverageValue >= 1 ? leverageValue : 1;
+    const notional = roundUSD(quantity * entryPrice);
+    const margin = Math.max(0.01, roundUSD(notional / leverage));
 
-    const leverage = 1;
-    const margin = Math.max(0.01, roundUSD((quantity * entryPrice) / leverage));
-    if (Number(wallet.balanceOwn || 0) < margin) throw new Error("insufficient_balance");
+    const openPositions = await Position.find({
+      user: userId,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).session(session).select("side entryPrice currentPrice qty").lean();
+
+    const openPnl = roundUSD(openPositions.reduce((sum, position) => {
+      const current = Number(position.currentPrice ?? position.entryPrice ?? 0);
+      return sum + computePnl({
+        side: normalizeSide(position.side),
+        entryPrice: position.entryPrice,
+        exitPrice: current,
+        qty: position.qty,
+      });
+    }, 0));
+
+    const availableBalance = roundUSD(Number(wallet.balanceOwn || 0) + openPnl);
+    if (notional > availableBalance || margin > Number(wallet.balanceOwn || 0)) {
+      const err = new Error("insufficient_balance");
+      err.requiredAmount = notional;
+      err.availableBalance = Math.max(availableBalance, 0);
+      throw err;
+    }
 
     wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn || 0) - margin);
     wallet.marginUsed = roundUSD(Number(wallet.marginUsed || 0) + margin);
+    wallet.pnl = openPnl;
+    wallet.equityReported = roundUSD(wallet.balanceOwn + wallet.marginUsed + openPnl + Number(wallet.credit || 0));
 
     await wallet.save({ session });
 
@@ -210,7 +222,9 @@ export const openTrade = async ({ user, order }) => {
           entryPrice,
           currentPrice: entryPrice,
           marginReserved: margin,
+          leverage,
           pnl: 0,
+          unrealizedPnl: 0,
           status: "OPEN",
         },
       ],
@@ -218,6 +232,11 @@ export const openTrade = async ({ user, order }) => {
     );
 
     await recalc(userId, session);
+    await User.updateOne(
+      { _id: userId },
+      { $set: { balance: wallet.balanceOwn } },
+      { session }
+    );
 
     await session.commitTransaction();
     session.endSession();
@@ -228,7 +247,15 @@ export const openTrade = async ({ user, order }) => {
     await session.abortTransaction();
     session.endSession();
 
-    return { ok: false, error: err.message };
+    return {
+      ok: false,
+      error: err.message,
+      message: err.message === "insufficient_balance"
+        ? "El monto de la operación supera el saldo disponible."
+        : err.message,
+      requiredAmount: err.requiredAmount,
+      availableBalance: err.availableBalance,
+    };
   }
 };
 
@@ -240,11 +267,13 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
   session.startTransaction();
 
   try {
-    const userId = user?._id || user?.id;
+    const userId = getUserId(user);
 
     const position = await Position.findById(positionId).session(session);
     const ownerId = position?.user?._id || position?.user;
-    if (!position || String(ownerId) !== String(userId) || position.status !== "OPEN") throw new Error("position_not_found");
+    if (!position || String(ownerId) !== String(userId) || String(position.status || "").toUpperCase() !== "OPEN") {
+      throw new Error("position_not_found");
+    }
 
     const exit = normalizePrice(closePrice);
     if (!exit) {
@@ -275,6 +304,11 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     await position.save({ session });
 
     await recalc(userId, session);
+    await User.updateOne(
+      { _id: userId },
+      { $set: { balance: wallet.balanceOwn } },
+      { session }
+    );
 
     // El saldo visible incluye el P/L flotante de las posiciones que siguen abiertas.
     // El P/L de la posición cerrada ya quedó incorporado una sola vez en balanceOwn.
@@ -335,7 +369,8 @@ export const updateLivePrice = async ({ symbol, price }) => {
 
     priceCache[clean] = live;
 
-    const positions = await Position.find({ status: "OPEN" });
+    const positions = await Position.find({ status: { $in: ["OPEN", "open", "Open"] } });
+    const userIds = new Set();
 
     for (const p of positions) {
       if (normalizeSymbol(p.symbol) !== clean) continue;
@@ -349,9 +384,14 @@ export const updateLivePrice = async ({ symbol, price }) => {
 
       p.currentPrice = live;
       p.pnl = pnl;
+      p.unrealizedPnl = pnl;
 
       await p.save();
-      await recalc(p.user);
+      userIds.add(String(p.user));
+    }
+
+    for (const userId of userIds) {
+      await recalc(userId);
     }
   } catch (e) {
     console.error("updateLivePrice error:", e);
