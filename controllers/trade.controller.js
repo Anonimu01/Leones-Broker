@@ -197,7 +197,7 @@ export const openTrade = async ({ user, order }) => {
     }, 0));
 
     const availableBalance = roundUSD(Number(wallet.balanceOwn || 0) + openPnl);
-    if (notional > availableBalance || margin > Number(wallet.balanceOwn || 0)) {
+    if (notional > availableBalance) {
       const err = new Error("insufficient_balance");
       err.requiredAmount = notional;
       err.availableBalance = Math.max(availableBalance, 0);
