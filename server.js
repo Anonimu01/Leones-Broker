@@ -60,9 +60,9 @@ connectDB();
 mongoose.connection.on("connected", () => {
   console.log("✅ MongoDB conectado. DB:", mongoose.connection.name);
   try {
-    const intervalMs = Number(process.env.RISK_JOB_INTERVAL_MS) || 30000;
+    const intervalMs = Number(process.env.RISK_JOB_INTERVAL_MS) || 5000;
     const alertThreshold = Number(process.env.RISK_ALERT_THRESHOLD) || 30;
-    const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 15;
+    const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
     if (typeof stopFn === "function") global.stopRiskWatcher = stopFn;
     console.log(`🛡️ Risk watcher iniciado (interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%)`);
@@ -750,8 +750,9 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   const credit = Number(wallet?.credit ?? 0) || 0;
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
-  const equity = balanceOwn + marginUsed + pnl + credit;
-  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
+  // El margen reservado ya pertenece al balance; no se suma al patrimonio.
+  const equity = balanceOwn + pnl + credit;
+  const freeMargin = Math.max(equity - marginUsed, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
     balance: balanceOwn,
@@ -1055,10 +1056,11 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const credit = Number(wallet.credit ?? 0) || 0;
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
-  wallet.balanceOwn = balanceBefore + reservedMargin + realizedPnl;
+  // El margen reservado no se vuelve a acreditar como efectivo al cerrar.
+  wallet.balanceOwn = balanceBefore + realizedPnl;
   wallet.balance = wallet.balanceOwn;
-  wallet.equity = wallet.balanceOwn + wallet.marginUsed + credit;
-  wallet.freeMargin = Math.max(wallet.balanceOwn + credit, 0);
+  wallet.equity = wallet.balanceOwn + credit;
+  wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
   wallet.marginLevel = wallet.marginUsed > 0 ? (wallet.equity / wallet.marginUsed) * 100 : 0;
   wallet.updatedAt = new Date();
   await wallet.save();
