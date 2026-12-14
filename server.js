@@ -2107,12 +2107,22 @@ app.post("/api/trade/open", async (req, res) => {
     let maxQty = marginPerUnit > 0 ? riskPerTrade / marginPerUnit : 0.01;
     maxQty = Math.max(maxQty, 0.01);
 
-    if (qty <= 0.05) qty = 0.01;
-    else if (qty <= 0.5) qty = 0.1;
-    else qty = 1.0;
-
+    // qty ya llega expresada en unidades del activo. No convertirla a
+    // lotes fijos (0.01 / 0.1 / 1), porque eso cambia el dinero solicitado.
+    // Se conserva el límite de riesgo existente, con precisión suficiente
+    // para activos de precio alto y cantidades fraccionarias.
     if (qty > maxQty) {
-      qty = Number(maxQty.toFixed(2));
+      qty = Number(maxQty.toFixed(8));
+    } else {
+      qty = Number(qty.toFixed(8));
+    }
+
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "quantity_below_precision",
+        message: "El monto es demasiado pequeño para abrir esta operación."
+      });
     }
 
     // =========================

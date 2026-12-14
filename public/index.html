@@ -6909,18 +6909,26 @@ async function placeOrder(input) {
 
     const leverage = Number(user?.leverage || 1);
 
+    // El campo de la pantalla representa el MONTO en dinero (notional),
+    // mientras que el backend espera qty en unidades del activo.
+    // Convertimos una sola vez usando la cotización vigente.
+    const requestedQty = amount / price;
     const maxQty = (balance * leverage) / price;
 
-    if (amount > maxQty) {
-      console.warn("⚠️ ORDER BLOCKED - TOO LARGE");
+    if (!Number.isFinite(requestedQty) || requestedQty <= 0) {
+      console.warn("❌ INVALID CONVERTED QTY:", requestedQty);
+      return { ok: false, error: "invalid_amount" };
+    }
 
-      // opción segura: limitar automáticamente
-      amount = maxQty;
-
-      if (amount <= 0) {
-        console.warn("❌ ORDER TOO SMALL AFTER LIMIT");
-        return;
-      }
+    if (Number.isFinite(maxQty) && maxQty > 0 && requestedQty > maxQty) {
+      console.warn("⚠️ ORDER BLOCKED - NOTIONAL EXCEEDS BUYING POWER", {
+        amount, requestedQty, maxQty, price
+      });
+      return {
+        ok: false,
+        error: "insufficient_buying_power",
+        message: "El monto supera tu capacidad operativa disponible."
+      };
     }
 
     ///////////////////////////////////////////////////////
@@ -6931,7 +6939,9 @@ async function placeOrder(input) {
       symbol,
       direction: side,
       type,
-      qty: amount,
+      qty: requestedQty,
+      amount,
+      notional: amount,
       price,
     };
 
