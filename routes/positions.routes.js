@@ -74,7 +74,7 @@ router.post("/close", authMiddleware, async (req, res) => {
     const suppliedPrice = Number(price);
     const closePrice = Number.isFinite(suppliedPrice) && suppliedPrice > 0
       ? suppliedPrice
-      : getExecutableCloseQuote(position.symbol || symbol, position.side);
+      : (getExecutableCloseQuote(position.symbol || symbol, position.side) || Number(position.currentPrice));
 
     if (!Number.isFinite(closePrice) || closePrice <= 0) {
       return res.status(409).json({
@@ -104,7 +104,7 @@ router.post("/close-all", authMiddleware, async (req, res) => {
     const results = [];
 
     for (const pos of positions) {
-      const price = getExecutableCloseQuote(pos.symbol, pos.side);
+      const price = getExecutableCloseQuote(pos.symbol, pos.side) || Number(pos.currentPrice);
       if (!price) {
         results.push({ ok: false, positionId: String(pos._id), error: "live_quote_unavailable" });
         continue;
