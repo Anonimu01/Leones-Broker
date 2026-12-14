@@ -41,7 +41,24 @@ export const getMyWallet = async (req, res) => {
     const positions = await Position.find({ user: userId, status: "OPEN" }).lean();
     const allPositions = await Position.find({ user: userId }).lean();
     const unreal = computeUnrealizedFromPositions(positions);
+    const floatingProfit = Number(positions.reduce((sum, p) => {
+      const priceNow = Number(p.currentPrice ?? p.entryPrice ?? 0);
+      const entry = Number(p.entryPrice || 0);
+      const qty = Number(p.qty || 0);
+      const sign = (p.side === "SHORT" || p.side === "SELL") ? -1 : 1;
+      return sum + Math.max((priceNow - entry) * qty * sign, 0);
+    }, 0).toFixed(2));
+    const floatingLoss = Number(positions.reduce((sum, p) => {
+      const priceNow = Number(p.currentPrice ?? p.entryPrice ?? 0);
+      const entry = Number(p.entryPrice || 0);
+      const qty = Number(p.qty || 0);
+      const sign = (p.side === "SHORT" || p.side === "SELL") ? -1 : 1;
+      return sum + Math.max(-((priceNow - entry) * qty * sign), 0);
+    }, 0).toFixed(2));
     const realizedSummary = summarizeClosedPositions(allPositions);
+    const liveTotalProfit = Number((realizedSummary.totalProfit + floatingProfit).toFixed(2));
+    const liveTotalLoss = Number((realizedSummary.totalLoss + floatingLoss).toFixed(2));
+    const liveNetProfitLoss = Number((liveTotalProfit - liveTotalLoss).toFixed(2));
 
     const balanceOwn = Number(wallet.balanceOwn ?? wallet.balance ?? user?.balance ?? 0);
     const marginUsed = Number(wallet.marginUsed || 0);
@@ -63,6 +80,11 @@ export const getMyWallet = async (req, res) => {
       availableBalance: Math.max(Math.round((balanceOwn + unreal) * 100) / 100, 0),
       marginLevel,
       ...realizedSummary,
+      floatingProfit,
+      floatingLoss,
+      liveTotalProfit,
+      liveTotalLoss,
+      liveNetProfitLoss,
       positions // para que frontend muestre detalles
     });
   } catch (err) {
