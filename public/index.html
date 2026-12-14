@@ -6117,6 +6117,10 @@ async function loadPositions() {
     const meta = getActiveSymbolMeta();
     const quote = meta ? currentQuote(meta.symbol) : null;
     const activePrice = quote?.price ?? TR.symbolPrices?.[meta?.symbol]?.price ?? null;
+    const activePriceEl = document.getElementById('brokerInicioActivePrice');
+    const activeModeEl = document.getElementById('brokerInicioPriceMode');
+    if (activePriceEl) activePriceEl.textContent = activePrice !== null && activePrice !== undefined ? formatNumber(activePrice) : '--';
+    if (activeModeEl) activeModeEl.textContent = quote?.simulated || quote?.source === 'platform-simulated' ? 'SIMULADO' : (quote?.source || 'COTIZACIÓN');
 
     const dashboardPanel = document.getElementById('dashboardPanel');
     if (dashboardPanel && dashboardPanel.dataset.leonesBuilt !== '1') {
@@ -6152,7 +6156,7 @@ async function loadPositions() {
           </div>
           <div style="margin-top:12px;opacity:.8;font-size:13px;">
             Símbolo activo: <strong>${escapeHtml(meta ? meta.label : '--')}</strong>
-            ${meta ? ` · Precio: <strong>${activePrice !== null && activePrice !== undefined ? formatNumber(activePrice) : '--'}</strong>` : ''}
+            ${meta ? ` · Precio: <strong id="brokerInicioActivePrice">${activePrice !== null && activePrice !== undefined ? formatNumber(activePrice) : '--'}</strong> · <strong id="brokerInicioPriceMode" style="color:#e6c65a;font-size:10px;">${quote?.simulated || quote?.source === 'platform-simulated' ? 'SIMULADO' : (quote?.source || 'COTIZACIÓN')}</strong>` : ''}
           </div>
         </div>
       `;
