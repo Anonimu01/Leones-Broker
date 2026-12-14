@@ -30,9 +30,10 @@ export const getMyWallet = async (req, res) => {
       wallet = await Wallet.create({
         user: userId,
         balanceOwn: user?.balance ?? 0,
-        credit: 0,
+        credit: user?.credit ?? 0,
         marginUsed: 0,
-        leverageFactor: 1
+        marginMovedToReserve: 0,
+        leverageFactor: user?.leverage ?? user?.leverageFactor ?? 1
       });
     }
 
@@ -40,14 +41,19 @@ export const getMyWallet = async (req, res) => {
     const positions = await Position.find({ user: userId, status: "OPEN" }).lean();
     const unreal = computeUnrealizedFromPositions(positions);
 
-    const equity = (wallet.balanceOwn || 0) + (wallet.marginUsed || 0) + (wallet.credit || 0) + unreal;
+    const marginMovedToReserve = positions.reduce((sum, p) => (
+      sum + (Number(p.marginReservedOwn ?? 0) || 0) + (Number(p.marginReservedCredit ?? 0) || 0)
+    ), 0);
+    const equity = (wallet.balanceOwn || 0) + marginMovedToReserve + (wallet.credit || 0) + unreal;
     const freeMargin = equity - (wallet.marginUsed || 0);
     const marginLevel = wallet.marginUsed > 0 ? (equity / wallet.marginUsed) * 100 : Infinity;
 
     return res.json({
+      balance: wallet.balanceOwn,
       balanceOwn: wallet.balanceOwn,
       credit: wallet.credit,
       marginUsed: wallet.marginUsed,
+      marginMovedToReserve,
       freeMargin,
       leverageFactor: wallet.leverageFactor,
       pnl: unreal,
