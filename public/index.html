@@ -1764,6 +1764,15 @@ if (window.__LEONES_BOOTED__) {
       }
       if (pnlClosedEl) pnlClosedEl.textContent = String(Number(safeAccount.closedTrades ?? 0));
 
+      // Resumen compacto bajo el nombre del cliente en la esquina superior derecha.
+      const headerProfit = document.getElementById('headerPnlProfit');
+      const headerLoss = document.getElementById('headerPnlLoss');
+      const headerBalance = document.getElementById('headerCurrentBalance');
+      const currency = safeAccount.currency || DEFAULT_CURRENCY;
+      if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, currency);
+      if (headerLoss) headerLoss.textContent = formatMoney(-Math.abs(totalLoss), currency);
+      if (headerBalance) headerBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, currency) : '--';
+
       const privBal = document.getElementById('priv_balance_full');
       if (privBal) privBal.textContent = balance !== null && balance !== undefined ? formatMoney(balance) : '--';
 
@@ -3120,9 +3129,14 @@ if (resetForm) {
     <div id="headerActions" style="display:flex;align-items:center;gap:10px;margin-right:12px;"></div>
 
     <div class="user">
-      <div style="text-align:right">
+      <div style="text-align:right;display:grid;justify-items:end;gap:3px">
         <div style="font-weight:800;color:var(--gold)" id="privateHeaderName">Usuario</div>
         <div style="font-size:12px;color:var(--muted)">Bienvenido</div>
+        <div id="headerPnlSummary" style="margin-top:3px;display:grid;grid-template-columns:1fr 1fr;gap:3px 9px;padding:5px 7px;border-radius:8px;border:1px solid rgba(255,255,255,.09);background:rgba(10,10,10,.94);min-width:185px;text-align:right;box-shadow:0 4px 12px rgba(0,0,0,.2)">
+          <div style="font-size:10px;color:#aeb7b2;white-space:nowrap">Ganancias <strong id="headerPnlProfit" style="display:block;font-size:11px;color:#00e889">--</strong></div>
+          <div style="font-size:10px;color:#aeb7b2;white-space:nowrap">Pérdidas <strong id="headerPnlLoss" style="display:block;font-size:11px;color:#ff5b65">--</strong></div>
+          <div style="grid-column:1/-1;border-top:1px solid rgba(255,255,255,.07);padding-top:3px;font-size:10px;color:#aeb7b2;white-space:nowrap">Saldo disponible <strong id="headerCurrentBalance" style="font-size:11px;color:var(--gold)">--</strong></div>
+        </div>
       </div>
       <div class="avatar" id="privateAvatar">U</div>
       <button class="btn-primary" id="btnLogoutTop" style="padding:8px 10px;margin-left:8px">Salir</button>
@@ -4496,6 +4510,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     totalProfit = Math.round(totalProfit * 100) / 100;
     totalLoss = Math.round(totalLoss * 100) / 100;
     const netProfitLoss = Math.round((totalProfit - totalLoss) * 100) / 100;
+    state.account = { ...safeAccount, totalProfit, totalLoss, netProfitLoss, closedTrades };
 
     const profitEl = document.getElementById('pnlProfit');
     const lossEl = document.getElementById('pnlLoss');
@@ -4508,6 +4523,14 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       netEl.style.color = netProfitLoss >= 0 ? '#00ff88' : '#ff5b5b';
     }
     if (closedEl) closedEl.textContent = String(Number.isFinite(closedTrades) ? closedTrades : closedRows.length);
+
+    // Actualizar también el recuadro fijo bajo el nombre, en el encabezado.
+    const headerProfit = document.getElementById('headerPnlProfit');
+    const headerLoss = document.getElementById('headerPnlLoss');
+    const headerBalance = document.getElementById('headerCurrentBalance');
+    const headerCurrency = safeAccount.currency || DEFAULT_CURRENCY;
+    if (headerProfit) headerProfit.textContent = formatMoney(totalProfit, headerCurrency);
+    if (headerLoss) headerLoss.textContent = formatMoney(-Math.abs(totalLoss), headerCurrency);
 
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
@@ -4542,6 +4565,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     setTextAll(['brokerAccountName', 'brokerAccountNameBottom'], name);
     setTextAll(['brokerAccountEmail', 'brokerAccountEmailBottom'], email);
     setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
+    if (headerBalance) headerBalance.textContent = balance !== null && balance !== undefined ? formatMoney(balance, headerCurrency) : '--';
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
@@ -5597,14 +5621,36 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   });
 
   // 🔥 ACTUALIZAR BALANCE INMEDIATO
-  const account = extractAccountSource(res || {});
+  const responseAccount = extractAccountSource(res || {});
 
-  if (account && Object.keys(account).length) {
-    syncAccountView(account);
+  if (responseAccount && Object.keys(responseAccount).length) {
+    syncAccountView(responseAccount);
   }
 
-  // 🔥 REFRESH COMPLETO (POSICIONES + BALANCE REAL)
+  // El servidor ya acreditó margen + resultado realizado en una sola transacción.
+  // No sumar nada desde el navegador: recargar evita duplicar la ganancia o pérdida.
   await requestBackendRefresh().catch(() => {});
+
+  const realized = Number(res.realizedPnl ?? res.pnl ?? res.position?.realizedPnl ?? 0);
+  const refreshedAccount = state.account || responseAccount || {};
+  const updatedBalance = Number(
+    refreshedAccount.balance ??
+    refreshedAccount.availableBalance ??
+    refreshedAccount.balanceOwn ??
+    res.balance ??
+    res.balanceAfter ??
+    res.balanceOwn
+  );
+  const currency = refreshedAccount.currency || DEFAULT_CURRENCY;
+  const realizedLabel = realized > 0
+    ? 'Ganancia acreditada: ' + formatMoney(realized, currency)
+    : realized < 0
+      ? 'Pérdida aplicada: ' + formatMoney(realized, currency)
+      : 'Operación cerrada sin ganancia ni pérdida';
+  const balanceLabel = Number.isFinite(updatedBalance)
+    ? 'Saldo disponible actualizado: ' + formatMoney(updatedBalance, currency)
+    : 'Saldo actualizado desde el servidor';
+  setMessage(realizedLabel + ' · ' + balanceLabel, realized < 0 ? 'error' : 'success');
 
   return res;
 }
