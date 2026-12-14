@@ -2207,6 +2207,7 @@ app.post("/api/trade/open", async (req, res) => {
           error.balanceOwn = cashBefore;
           error.availableBalance = availableBefore;
           error.requiredAmount = notional;
+          error.requiredMargin = requiredMargin;
           throw error;
         }
 
@@ -2257,7 +2258,6 @@ app.post("/api/trade/open", async (req, res) => {
       ok: true,
       msg: "OPENED",
       position,
-      autoLot: true,
       wallet: account.wallet,
       account: account.account,
     });
@@ -2268,9 +2268,9 @@ app.post("/api/trade/open", async (req, res) => {
         ok: false,
         error: "insufficient_balance",
         message: "El importe de la operación supera el saldo disponible.",
-        requiredAmount: err?.requiredAmount ?? notional,
+        requiredAmount: err?.requiredAmount,
         availableBalance: err?.availableBalance,
-        requiredMargin,
+        requiredMargin: err?.requiredMargin,
         balanceOwn: err?.balanceOwn,
       });
     }
