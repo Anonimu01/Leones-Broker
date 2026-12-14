@@ -109,8 +109,22 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
-    // El precio del servidor es prioritario; el del navegador solo respalda
-    // símbolos sin cotización cargada en el proveedor del servidor.
+    const positionStatus = String(position.status || "").toUpperCase();
+    if (positionStatus === "CLOSED") {
+      const previousClosePrice = Number(position.closePrice ?? position.currentPrice ?? position.entryPrice);
+      const alreadyClosed = await closeTrade({
+        user: { _id: userId },
+        positionId: position._id,
+        closePrice: previousClosePrice,
+      });
+      if (alreadyClosed?.ok) return res.json(alreadyClosed);
+      return res.status(409).json({ ok: false, error: alreadyClosed?.error || "position_not_open" });
+    }
+    if (positionStatus !== "OPEN") {
+      return res.status(409).json({ ok: false, error: "position_not_open" });
+    }
+
+    // Ambos endpoints cierran con el precio ejecutable del mismo motor del servidor.
     const serverQuote = getLivePriceSafe(position.symbol || body.symbol, position.side, "close") ||
       await global.resolveLivePrice?.(position.symbol || body.symbol, {}, position.side, "close");
     const suppliedPrice = Number(body.price ?? body.currentPrice);
@@ -129,6 +143,11 @@ router.post("/close", authMiddleware, async (req, res) => {
         error: "live_quote_unavailable",
         message: "No hay una cotización válida del mercado para cerrar esta posición."
       });
+    }
+
+    if (typeof global.repairSimulatedForexPosition === "function") {
+      const repaired = await global.repairSimulatedForexPosition(position, price);
+      if (repaired) Object.assign(position, repaired);
     }
 
     const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice: price });
