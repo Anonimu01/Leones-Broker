@@ -5,9 +5,6 @@ import Position from "../models/position.model.js";
 
 const router = express.Router();
 
-// =========================
-// 🔥 NORMALIZADOR GLOBAL
-// =========================
 function normalizeSymbol(symbol = "") {
   return String(symbol)
     .toUpperCase()
@@ -15,36 +12,22 @@ function normalizeSymbol(symbol = "") {
     .replace(/[^A-Z0-9]/g, "");
 }
 
-// =========================
-// 🔥 OBTENER PRECIO REAL (FIX DEFINITIVO)
-// =========================
 function getLivePriceSafe(symbol, positionSide = null) {
   try {
     const store = global.priceHandler?.prices;
     if (!store) return null;
-
     const target = normalizeSymbol(symbol);
-
-    const entries =
-      store instanceof Map
-        ? Array.from(store.entries())
-        : Object.entries(store);
+    const entries = store instanceof Map ? Array.from(store.entries()) : Object.entries(store);
 
     for (const [key, val] of entries) {
-      const cleanKey = normalizeSymbol(key);
-
       const candidates = [
-        cleanKey,
+        normalizeSymbol(key),
         normalizeSymbol(val?.symbol),
         normalizeSymbol(val?.ticker),
         normalizeSymbol(val?.raw?.symbol),
       ].filter(Boolean);
+      if (!candidates.some((candidate) => candidate === target)) continue;
 
-      const match = candidates.some((c) => c === target);
-
-      if (!match) continue;
-
-      // Al cerrar BUY se vende al BID; al cerrar SELL se recompra al ASK.
       const side = String(positionSide || "").toUpperCase();
       const executable = side === "BUY"
         ? (val?.bid ?? val?.raw?.bid)
@@ -52,12 +35,8 @@ function getLivePriceSafe(symbol, positionSide = null) {
           ? (val?.ask ?? val?.raw?.ask)
           : null;
       const price = Number(executable) || Number(val?.price) || Number(val?.last) || Number(val?.close);
-
-      if (Number.isFinite(price) && price > 0) {
-        return price;
-      }
+      if (Number.isFinite(price) && price > 0) return price;
     }
-
     return null;
   } catch (err) {
     console.error("PRICE FETCH ERROR:", err);
@@ -65,14 +44,14 @@ function getLivePriceSafe(symbol, positionSide = null) {
   }
 }
 
-// =========================
-// 🚀 OPEN TRADE
-// =========================
+function getUserId(user) {
+  return user?._id || user?.id || user?.userId || null;
+}
+
 router.post("/open", authMiddleware, async (req, res) => {
   try {
     const user = req.user;
     const body = req.body || {};
-
     const symbol = body.symbol;
     const qty = Number(body.quantity);
     const side = body.side;
@@ -82,57 +61,46 @@ router.post("/open", authMiddleware, async (req, res) => {
     }
 
     let price = Number(body.price);
-
-    // 🔥 SI NO VIENE PRECIO → LIVE
-    if (!Number.isFinite(price) || price <= 0) {
-      price = getLivePriceSafe(symbol);
-    }
-
-    // 🔥 ÚLTIMO FALLBACK (CONTROLADO)
-    if (!Number.isFinite(price) || price <= 0) {
-      price = 100 + Math.random(); // evita romper sistema
-    }
+    if (!Number.isFinite(price) || price <= 0) price = getLivePriceSafe(symbol);
+    if (!Number.isFinite(price) || price <= 0) price = 100 + Math.random();
 
     const result = await openTrade({
       user,
-      order: {
-        symbol: normalizeSymbol(symbol),
-        side,
-        type: "MARKET",
-        quantity: qty,
-        price,
-      },
+      order: { symbol: normalizeSymbol(symbol), side, type: "MARKET", quantity: qty, price },
     });
-
     return res.json(result);
   } catch (err) {
     console.error("OPEN ERROR:", err);
-    return res.status(500).json({ ok: false });
+    return res.status(500).json({ ok: false, error: err?.message || "open_failed" });
   }
 });
 
-// =========================
-// 🔴 CLOSE TRADE
-// =========================
 router.post("/close", authMiddleware, async (req, res) => {
   try {
     const user = req.user;
+    const userId = getUserId(user);
     const body = req.body || {};
+    const positionId = body.positionId || body.id || body.tradeId;
 
-    const positionId = body.positionId;
-    const symbol = body.symbol;
+    if (!userId) return res.status(401).json({ ok: false, error: "unauthorized" });
+    if (!positionId) return res.status(400).json({ ok: false, error: "positionId requerido" });
 
-    if (!positionId) {
-      return res.status(400).json({ ok: false, error: "positionId requerido" });
+    let position;
+    try {
+      position = await Position.findById(positionId);
+    } catch (lookupError) {
+      if (lookupError?.name === "CastError") {
+        return res.status(404).json({ ok: false, error: "position_not_found" });
+      }
+      throw lookupError;
     }
 
-    const position = await Position.findOne({ _id: positionId, user: user._id });
-    if (!position) {
+    const ownerId = position?.user?._id || position?.user;
+    if (!position || String(ownerId) !== String(userId)) {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
-    // Nunca cerrar con un precio inventado ni con el precio de entrada.
-    const price = getLivePriceSafe(position.symbol || symbol, position.side);
+    const price = getLivePriceSafe(position.symbol || body.symbol, position.side);
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
         ok: false,
@@ -141,16 +109,15 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    const result = await closeTrade({
-      user,
-      positionId,
-      closePrice: price,
-    });
-
+    const result = await closeTrade({ user, positionId: position._id, closePrice: price });
+    if (!result?.ok) {
+      const status = result?.error === "position_not_found" ? 404 : 409;
+      return res.status(status).json({ ok: false, error: result?.error || "close_failed" });
+    }
     return res.json(result);
   } catch (err) {
     console.error("CLOSE ERROR:", err);
-    return res.status(500).json({ ok: false });
+    return res.status(500).json({ ok: false, error: err?.message || "close_failed" });
   }
 });
 
