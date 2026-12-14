@@ -66,7 +66,7 @@ function getFreshStoredPrice(position = {}) {
   const updatedAt = new Date(position.updatedAt || 0).getTime();
   const changedFromEntry = Number.isFinite(entry) && entry > 0 && Math.abs(price - entry) > 1e-10;
   const refreshedAfterOpen = Number.isFinite(createdAt) && Number.isFinite(updatedAt) &&
-    createdAt > 0 && updatedAt > createdAt;
+    createdAt > 0 && updatedAt > createdAt + 250;
 
   return changedFromEntry || refreshedAfterOpen ? price : null;
 }
