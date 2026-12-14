@@ -14,24 +14,9 @@ function normalizeQuoteSymbol(value = "") {
 }
 
 function getExecutableCloseQuote(symbol, side) {
+  // Este resolver solo devuelve precios con timestamp reciente y lado BID/ASK correcto.
   const executable = Number(global.getExecutablePriceForSymbol?.(symbol, side, "close"));
-  if (Number.isFinite(executable) && executable > 0) return executable;
-
-  const handler = global.priceHandler;
-  const direct = handler?.getPrice?.(symbol);
-  const bid = Number(direct?.bid ?? direct?.raw?.b ?? direct?.raw?.bp);
-  const ask = Number(direct?.ask ?? direct?.raw?.a ?? direct?.raw?.ap);
-  const sideName = String(side || "").toUpperCase();
-  const sidePrice = sideName === "BUY" ? bid : sideName === "SELL" ? ask : null;
-  if (Number.isFinite(sidePrice) && sidePrice > 0) return sidePrice;
-
-  const directPrice = Number(direct?.price ?? direct);
-  if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
-
-  const centralPrice = Number(global.getCurrentPriceForSymbol?.(symbol));
-  if (Number.isFinite(centralPrice) && centralPrice > 0) return centralPrice;
-
-  return null;
+  return Number.isFinite(executable) && executable > 0 ? executable : null;
 }
 
 function getUserId(user) {
@@ -106,14 +91,19 @@ router.post("/close", authMiddleware, async (req, res) => {
     const positionSymbol = position.symbol || symbol;
     const serverQuote = getExecutableCloseQuote(positionSymbol, position.side) ||
       await global.resolveLivePrice?.(positionSymbol, {}, position.side, "close");
-    const suppliedPrice = body.priceSource === "last-known" ? null : Number(price);
+    const suppliedPrice = Number(price);
+    const suppliedTimestamp = Number(body.priceTimestamp);
+    const suppliedAge = Date.now() - suppliedTimestamp;
+    const suppliedQuoteIsFresh = body.priceSource === "live" &&
+      Number.isFinite(suppliedPrice) && suppliedPrice > 0 &&
+      Number.isFinite(suppliedTimestamp) && suppliedAge >= 0 && suppliedAge <= 120000;
     const storedPrice = getFreshStoredPrice(position);
     const closePrice = Number(serverQuote) > 0 ? Number(serverQuote) :
-      (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
+      (suppliedQuoteIsFresh ? suppliedPrice : null) ||
       storedPrice;
 
     const priceSource = Number(serverQuote) > 0 ? "server-live" :
-      (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? "client-live-fallback" : "position-last");
+      (suppliedQuoteIsFresh ? "client-live-fallback" : "position-last");
 
     if (!Number.isFinite(closePrice) || closePrice <= 0) {
       return res.status(409).json({
