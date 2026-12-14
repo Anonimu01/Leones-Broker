@@ -276,10 +276,45 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
     await recalc(userId, session);
 
+    // El saldo visible incluye el P/L flotante de las posiciones que siguen abiertas.
+    // El P/L de la posición cerrada ya quedó incorporado una sola vez en balanceOwn.
+    const remainingOpenPositions = await Position.find({
+      user: userId,
+      status: "OPEN",
+    }).session(session).select("pnl").lean();
+
+    const openPnl = roundUSD(
+      remainingOpenPositions.reduce((sum, item) => sum + (Number(item.pnl) || 0), 0)
+    );
+    const updatedWallet = await Wallet.findOne({ user: userId }).session(session);
+    const balanceOwn = roundUSD(Number(updatedWallet?.balanceOwn ?? wallet.balanceOwn) || 0);
+    const displayedBalance = roundUSD(balanceOwn + openPnl);
+    const marginUsed = roundUSD(Number(updatedWallet?.marginUsed) || 0);
+    const credit = roundUSD(Number(updatedWallet?.credit) || 0);
+    const equity = roundUSD(balanceOwn + marginUsed + openPnl + credit);
+    const freeMargin = roundUSD(Math.max(balanceOwn + openPnl + credit, 0));
+
+    const account = {
+      balance: displayedBalance,
+      balanceOwn,
+      openPnl,
+      pnl: openPnl,
+      equity,
+      marginUsed,
+      freeMargin,
+      availableBalance: freeMargin,
+    };
+
     await session.commitTransaction();
     session.endSession();
 
-    return { ok: true, pnl, marginReleased: releasedMargin, balance: wallet.balanceOwn };
+    return {
+      ok: true,
+      pnl,
+      marginReleased: releasedMargin,
+      balance: displayedBalance,
+      account,
+    };
 
   } catch (err) {
     await session.abortTransaction();
