@@ -352,7 +352,9 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
             ? storedPositionMargin
             : unassignedMargin > 0
               ? legacyShare
-              : derivedMargin;
+              : marginUsedBefore <= 0
+                ? derivedMargin
+                : 0;
           const safeMarginRelease = marginUsedBefore > 0
             ? Math.min(Math.max(requestedMarginRelease, 0), marginUsedBefore)
             : Math.max(requestedMarginRelease, 0);
