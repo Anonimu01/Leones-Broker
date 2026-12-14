@@ -6844,91 +6844,36 @@ function generatePrice(symbol = "") {
 }
 
 /* =========================
-   🔥 GET PRICE
+   GET REAL MARKET PRICE
+   No usa precios aleatorios ni caché de otro símbolo.
 ========================= */
 async function getPrice(symbol) {
+  const cleanSymbol = toPriceSymbol(symbol);
+  if (!cleanSymbol) return null;
+
   try {
-    symbol = toPriceSymbol(symbol);
-
-    if (!symbol) {
-      return generatePrice("BTCUSDT");
-    }
-
-    ///////////////////////////////////////////////////////
-    // 1. BACKEND PRICE
-    ///////////////////////////////////////////////////////
-
-    try {
-      const response = await fetch(
-        `/api/price?symbol=${encodeURIComponent(symbol)}`,
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json().catch(() => null);
-
-        const backendPrice =
-          Number(data?.price) ||
-          Number(data?.currentPrice) ||
-          Number(data?.last) ||
-          Number(data?.close);
-
-        if (Number.isFinite(backendPrice) && backendPrice > 0) {
-          window.tvPrice = backendPrice;
-          window.lastPrice = backendPrice;
-          window.currentPrice = backendPrice;
-          window.marketPrice = backendPrice;
-
-          return backendPrice;
-        }
+    const response = await fetch(
+      `/api/price?symbol=${encodeURIComponent(cleanSymbol)}`,
+      {
+        method: "GET",
+        cache: "no-store",
+        headers: { "Accept": "application/json" },
       }
-    } catch (err) {
-      console.warn("⚠️ BACKEND PRICE ERROR:", err);
+    );
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.ok !== true) {
+      console.warn("Cotización real no disponible:", cleanSymbol, data?.error || response.status);
+      return null;
     }
 
-    ///////////////////////////////////////////////////////
-    // 2. FRONTEND CACHE
-    ///////////////////////////////////////////////////////
+    const marketPrice = Number(data.price ?? data.currentPrice ?? data.last ?? data.close);
+    if (!Number.isFinite(marketPrice) || marketPrice <= 0) return null;
 
-    const cached =
-      Number(window.tvPrice) ||
-      Number(window.lastPrice) ||
-      Number(window.currentPrice) ||
-      Number(window.marketPrice);
-
-    if (Number.isFinite(cached) && cached > 0) {
-      return cached;
-    }
-
-    ///////////////////////////////////////////////////////
-    // 3. FINAL FALLBACK
-    ///////////////////////////////////////////////////////
-
-    const fakePrice = generatePrice(symbol);
-
-    window.tvPrice = fakePrice;
-    window.lastPrice = fakePrice;
-    window.currentPrice = fakePrice;
-    window.marketPrice = fakePrice;
-
-    return fakePrice;
-
+    return marketPrice;
   } catch (err) {
-    console.warn("⚠️ getPrice fallback:", err);
-
-    const fallback = generatePrice(symbol);
-
-    window.tvPrice = fallback;
-    window.lastPrice = fallback;
-    window.currentPrice = fallback;
-    window.marketPrice = fallback;
-
-    return fallback;
+    console.error("Error obteniendo cotización real:", cleanSymbol, err);
+    return null;
   }
 }
 
@@ -7079,7 +7024,11 @@ async function placeOrder(input) {
 
   } catch (err) {
     console.error("❌ placeOrder error:", err);
-    return null;
+    return {
+      ok: false,
+      error: "live_quote_unavailable",
+      message: err?.message || "No hay una cotización real disponible."
+    };
   } finally {
     setTimeout(() => {
       sendingOrder = false;
@@ -7138,7 +7087,11 @@ async function placeBrokerOrder(payload = {}) {
     }
 
     if (!Number.isFinite(price) || price <= 0) {
-      price = generatePrice(symbol);
+      return {
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No se abrió la operación porque no hay una cotización real disponible."
+      };
     }
 
     ///////////////////////////////////////////////////////
