@@ -237,10 +237,10 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const position = await Position.findById(positionId).session(session);
     if (!position) throw new Error("position_not_found");
 
-    let exit =
-      normalizePrice(closePrice) ||
-      getMarketPrice(position.symbol) ||
-      position.entryPrice;
+    const exit = normalizePrice(closePrice);
+    if (!exit) {
+      throw new Error("live_quote_unavailable");
+    }
 
     const pnl = computePnl({
       side: position.side,
