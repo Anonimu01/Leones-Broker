@@ -33,8 +33,8 @@ function normalizeSymbol(value) {
 }
 
 function normalizeSide(value) {
-  const side = String(value || "BUY").toUpperCase();
-  return side === "SELL" ? "SELL" : "BUY";
+  const side = String(value || "").trim().toUpperCase();
+  return side === "BUY" || side === "SELL" ? side : "";
 }
 
 // =======================
@@ -102,12 +102,12 @@ async function getOrCreateWallet(userId, session) {
 
     wallet = new Wallet({
       user: userId,
-      balanceOwn: Number(userDoc?.balance || 1000),
-      balance: Number(userDoc?.balance || 1000),
-      credit: Number(userDoc?.credit || 0),
+      balanceOwn: Number(userDoc?.balance ?? 0),
+      balance: Number(userDoc?.balance ?? 0),
+      credit: Number(userDoc?.credit ?? 0),
       marginUsed: 0,
-      equity: Number(userDoc?.balance || 1000),
-      freeMargin: Number(userDoc?.balance || 1000),
+      equity: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
+      freeMargin: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
     });
 
     await wallet.save({ session });
@@ -159,6 +159,9 @@ export const openTrade = async ({ user, order }) => {
     symbol = normalizeSymbol(symbol);
     side = normalizeSide(side);
     quantity = Number(quantity);
+    if (!symbol || !["BUY", "SELL"].includes(side) || !Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error("invalid_order");
+    }
 
     // =========================
     // 🔥 PRICE ENGINE ROBUSTO
@@ -180,11 +183,8 @@ export const openTrade = async ({ user, order }) => {
       entryPrice = getMarketPrice(symbol);
     }
 
-    // 4. FALLBACK FINAL (EVITA CRASH)
-    if (!entryPrice) {
-      console.warn("⚠️ fallback price usado:", symbol);
-      entryPrice = 1; // evita bloqueo total del sistema
-    }
+    // Nunca abrir una operación con un precio inventado o una cotización ausente.
+    if (!entryPrice) throw new Error("live_quote_unavailable");
 
     priceCache[symbol] = entryPrice;
 
@@ -192,6 +192,11 @@ export const openTrade = async ({ user, order }) => {
 
     const leverage = 1;
     const margin = Math.max(1, roundUSD((quantity * entryPrice) / leverage));
+    const openPositions = await Position.find({ user: userId, status: "OPEN" }).session(session);
+    const openPnl = openPositions.reduce((sum, p) => sum + Number(p.pnl || 0), 0);
+    const equity = Number(wallet.balanceOwn || 0) + Number(wallet.credit || 0) + openPnl;
+    const availableMargin = equity - Number(wallet.marginUsed || 0);
+    if (margin > availableMargin) throw new Error("insufficient_free_margin");
 
     wallet.marginUsed += margin;
 
@@ -243,6 +248,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const position = await Position.findById(positionId).session(session);
     const ownerId = position?.user?._id || position?.user;
     if (!position || String(ownerId) !== String(userId)) throw new Error("position_not_found");
+    if (position.status !== "OPEN") throw new Error("position_already_closed");
 
     const exit = normalizePrice(closePrice);
     if (!exit) {
@@ -263,18 +269,19 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
     await wallet.save({ session });
 
-    position.status = "CLOSED";
-    position.closePrice = exit;
-    position.pnl = pnl;
-
-    await position.save({ session });
+    const closedPosition = await Position.findOneAndUpdate(
+      { _id: position._id, user: userId, status: "OPEN" },
+      { $set: { status: "CLOSED", closePrice: exit, currentPrice: exit, pnl, profit: pnl, realizedPnl: pnl, closedAt: new Date() } },
+      { new: true, session, runValidators: true }
+    );
+    if (!closedPosition) throw new Error("position_already_closed");
 
     await recalc(userId, session);
 
     await session.commitTransaction();
     session.endSession();
 
-    return { ok: true, pnl, balance: wallet.balanceOwn };
+    return { ok: true, pnl, balance: wallet.balanceOwn, freeMargin: wallet.freeMargin, positionId: String(position._id) };
 
   } catch (err) {
     await session.abortTransaction();
