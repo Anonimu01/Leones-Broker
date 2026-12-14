@@ -172,43 +172,8 @@ export async function getPrices(symbols = []) {
 /* =========================
    EJECUTAR ORDEN (BROKER ENGINE)
 ========================= */
-export async function executeOrderOnBroker({
-  symbol,
-  side,
-  quantity,
-  type = "market",
-  price = null,
-  userId = null
-}) {
-  if (!symbol || !side || !quantity) {
-    throw new Error("Datos incompletos para ejecutar orden");
-  }
-
-  const market = await getPrice(symbol);
-
-  // 🔥 SEGURIDAD REAL
-  if (!market || market.price === null) {
-    throw new Error(`No se pudo obtener precio de mercado para ${symbol}`);
-  }
-
-  const executionPrice =
-    type === "market"
-      ? market.price
-      : Number(price || market.price);
-
-  return {
-    id: "ord_" + Math.random().toString(36).slice(2),
-    userId,
-    symbol: normalizeSymbol(symbol),
-    side: side.toLowerCase(),
-    type,
-    quantity: Number(quantity),
-    requestedPrice: price,
-    executedPrice: executionPrice,
-    status: "filled",
-    liquidity: "market",
-    slippage: Number((executionPrice - market.price).toFixed(5)),
-    source: market.source,
-    createdAt: new Date().toISOString()
-  };
+export async function executeOrderOnBroker() {
+  // Polygon supplies market data, not brokerage execution. Never fabricate a
+  // broker order ID or report "filled" without a configured execution adapter.
+  throw new Error("broker_execution_not_configured");
 }

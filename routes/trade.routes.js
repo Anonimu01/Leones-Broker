@@ -30,9 +30,9 @@ function getLivePriceSafe(symbol, positionSide = null) {
 
       const side = String(positionSide || "").toUpperCase();
       const executable = side === "BUY"
-        ? (val?.bid ?? val?.raw?.bid)
+        ? (val?.ask ?? val?.raw?.ask ?? val?.raw?.ap)
         : side === "SELL"
-          ? (val?.ask ?? val?.raw?.ask)
+          ? (val?.bid ?? val?.raw?.bid ?? val?.raw?.bp)
           : null;
       const price = Number(executable) || Number(val?.price) || Number(val?.last) || Number(val?.close);
       if (Number.isFinite(price) && price > 0) return price;
@@ -57,17 +57,20 @@ router.post("/open", authMiddleware, async (req, res) => {
     const qty = Number(body.quantity ?? body.qty ?? body.positionSize ?? body.amount);
     const side = body.side;
 
-    if (!symbol || !qty || !side) {
+    const normalizedSide = String(side || "").trim().toUpperCase();
+    if (!symbol || !Number.isFinite(qty) || qty <= 0 || !["BUY", "SELL"].includes(normalizedSide)) {
       return res.status(400).json({ ok: false, error: "datos_invalidos" });
     }
 
-    let price = Number(body.price);
-    if (!Number.isFinite(price) || price <= 0) price = getLivePriceSafe(symbol);
-    if (!Number.isFinite(price) || price <= 0) price = 100 + Math.random();
+    // El precio de ejecución se obtiene del servidor, nunca de un precio enviado por el navegador.
+    const price = getLivePriceSafe(symbol, normalizedSide);
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(409).json({ ok: false, error: "live_quote_unavailable", message: "No hay una cotización válida para este símbolo; no se abrió ninguna operación." });
+    }
 
     const result = await openTrade({
       user,
-      order: { symbol: normalizeSymbol(symbol), side, type: "MARKET", quantity: qty, price },
+      order: { symbol: normalizeSymbol(symbol), side: normalizedSide, type: "MARKET", quantity: qty, price },
     });
     return res.json(result);
   } catch (err) {
