@@ -1027,7 +1027,11 @@ async function syncLivePnLForSymbol(symbol) {
     for (const pos of matchedRows) {
       const livePnl = computePositionPnl(pos, currentPrice);
       await Position.updateOne(
-        { _id: pos._id },
+        {
+          _id: pos._id,
+          user: pos.user,
+          status: { $in: ["OPEN", "open", "Open"] },
+        },
         { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }
       ).catch(() => null);
     }
