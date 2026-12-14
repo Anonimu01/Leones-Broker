@@ -266,7 +266,7 @@ function isSimulatedTradingMode() {
 function getSimulatedMarketConfig(symbol) {
   const clean = normalizeSymbol(symbol);
   const basePrices = {
-    EURUSD: 1.07456, GBPUSD: 1.27000, USDJPY: 150.000,
+    EURUSD: 1.07456, USDEUR: 0.93061, GBPUSD: 1.27000, USDJPY: 150.000,
     AUDUSD: 0.66000, NZDUSD: 0.61000, USDCAD: 1.35000,
     USDCHF: 0.88000, EURGBP: 0.85000, EURJPY: 161.000,
     GBPJPY: 190.000, XAUUSD: 2350.00, XAGUSD: 28.50,
