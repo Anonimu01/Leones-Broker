@@ -339,20 +339,24 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
             Number(position.leverage) || Number(wallet.leverageFactor) || 1,
             1
           );
-          const legacyShare = legacyNotionalTotal > 0
-            ? unassignedMargin * (positionNotional / legacyNotionalTotal)
-            : 0;
+          const otherLegacyPositions = legacyPositions.filter(
+            (item) => String(item._id) !== String(position._id)
+          );
+          const legacyShare = otherLegacyPositions.length === 0
+            ? unassignedMargin
+            : legacyNotionalTotal > 0
+              ? unassignedMargin * (positionNotional / legacyNotionalTotal)
+              : 0;
           const derivedMargin = positionNotional / fallbackLeverage;
           const requestedMarginRelease = storedPositionMargin > 0
             ? storedPositionMargin
             : unassignedMargin > 0
               ? legacyShare
               : derivedMargin;
-          const releasedMargin = roundUSD(
-            storedPositionMargin > 0 || marginUsedBefore <= 0
-              ? Math.max(requestedMarginRelease, 0)
-              : Math.min(Math.max(requestedMarginRelease, 0), marginUsedBefore)
-          );
+          const safeMarginRelease = marginUsedBefore > 0
+            ? Math.min(Math.max(requestedMarginRelease, 0), marginUsedBefore)
+            : Math.max(requestedMarginRelease, 0);
+          const releasedMargin = roundUSD(safeMarginRelease);
 
           const balanceAfter = roundUSD(
             balanceBefore + releasedMargin + realizedPnl
