@@ -261,6 +261,78 @@ export const openTrade = async ({ user, order }) => {
   }
 };
 
+// Si una segunda petición llega después del primer cierre, devolver el resultado
+// existente sin volver a liberar margen ni acreditar el P/L.
+async function getAlreadyClosedTradeResult(userId, positionId) {
+  const closedPosition = await Position.findOne({
+    _id: positionId,
+    user: userId,
+    status: "CLOSED",
+  }).lean();
+  if (!closedPosition) return null;
+
+  const [wallet, userDoc, openPositions, allPositions] = await Promise.all([
+    Wallet.findOne({ user: userId }).lean(),
+    User.findById(userId).lean(),
+    Position.find({ user: userId, status: { $in: ["OPEN", "open", "Open"] } })
+      .select("side entryPrice currentPrice qty")
+      .lean(),
+    Position.find({ user: userId })
+      .select("status state positionStatus closedAt closed_at realizedPnl profit pnl")
+      .lean(),
+  ]);
+
+  const balanceOwn = roundUSD(Number(wallet?.balanceOwn ?? wallet?.balance ?? userDoc?.balance ?? 0));
+  const credit = roundUSD(Number(wallet?.credit || 0));
+  const marginUsed = roundUSD(Number(wallet?.marginUsed || 0));
+  const openPnl = roundUSD(openPositions.reduce((sum, position) => {
+    const current = Number(position.currentPrice ?? position.entryPrice ?? 0);
+    return sum + computePnl({
+      side: normalizeSide(position.side),
+      entryPrice: position.entryPrice,
+      exitPrice: current,
+      qty: position.qty,
+    });
+  }, 0));
+  const realizedSummary = summarizeClosedPositions(allPositions);
+  const displayedBalance = roundUSD(balanceOwn + openPnl);
+  const equity = roundUSD(balanceOwn + marginUsed + credit + openPnl);
+  const realizedPnl = roundUSD(Number(closedPosition.realizedPnl ?? closedPosition.pnl ?? closedPosition.profit ?? 0));
+
+  return {
+    ok: true,
+    alreadyClosed: true,
+    ...realizedSummary,
+    side: closedPosition.side,
+    entryPrice: Number(closedPosition.entryPrice || 0),
+    closePrice: Number(closedPosition.closePrice ?? closedPosition.currentPrice ?? 0),
+    quantity: Number(closedPosition.qty || 0),
+    qty: Number(closedPosition.qty || 0),
+    pnl: realizedPnl,
+    realizedPnl,
+    marginReleased: 0,
+    balanceAfter: balanceOwn,
+    balance: displayedBalance,
+    balanceOwn,
+    mainBalance: balanceOwn,
+    account: {
+      balance: displayedBalance,
+      balanceOwn,
+      mainBalance: balanceOwn,
+      ...realizedSummary,
+      openPnl,
+      pnl: openPnl,
+      realizedPnl,
+      credit,
+      equity,
+      marginUsed,
+      freeMargin: Math.max(displayedBalance, 0),
+      availableBalance: Math.max(displayedBalance, 0),
+    },
+    position: closedPosition,
+  };
+}
+
 // =======================
 // 🔴 CLOSE TRADE
 // =======================
@@ -481,6 +553,14 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
         return result;
       } catch (err) {
+        if (String(err?.message || "") === "position_not_found") {
+          if (session.inTransaction()) {
+            await session.abortTransaction().catch(() => {});
+          }
+          const alreadyClosed = await getAlreadyClosedTradeResult(userId, positionId).catch(() => null);
+          if (alreadyClosed) return alreadyClosed;
+        }
+
         const unknownCommit = typeof err?.hasErrorLabel === "function" &&
           err.hasErrorLabel("UnknownTransactionCommitResult");
         const transientLabel = typeof err?.hasErrorLabel === "function" &&
