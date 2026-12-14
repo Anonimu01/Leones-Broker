@@ -92,8 +92,17 @@ router.post("/close", authMiddleware, async (req, res) => {
 
     const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice });
     if (!result?.ok) {
-      const status = result?.error === "position_not_found" ? 404 : 409;
-      return res.status(status).json({ ok: false, error: result?.error || "close_failed" });
+      const status = result?.error === "position_not_found"
+        ? 404
+        : result?.retryable
+          ? 503
+          : 409;
+      if (result?.retryable) res.set("Retry-After", "1");
+      return res.status(status).json({
+        ok: false,
+        error: result?.error || "close_failed",
+        retryable: Boolean(result?.retryable),
+      });
     }
     return res.json(result);
   } catch (err) {
