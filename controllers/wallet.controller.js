@@ -56,8 +56,8 @@ export const getMyWallet = async (req, res) => {
       pnl: Math.round(unreal * 100) / 100,
       openPnl: Math.round(unreal * 100) / 100,
       equity: Math.round(equity * 100) / 100,
-      freeMargin: Math.max(Math.round((balanceOwn + credit + unreal) * 100) / 100, 0),
-      availableBalance: Math.max(Math.round((balanceOwn + credit + unreal) * 100) / 100, 0),
+      freeMargin: Math.max(Math.round((balanceOwn + unreal) * 100) / 100, 0),
+      availableBalance: Math.max(Math.round((balanceOwn + unreal) * 100) / 100, 0),
       marginLevel,
       positions // para que frontend muestre detalles
     });
