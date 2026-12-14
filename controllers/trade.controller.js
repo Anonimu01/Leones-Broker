@@ -2,6 +2,7 @@ import Position from "../models/position.model.js";
 import Wallet from "../models/wallet.model.js";
 import User from "../models/user.model.js";
 import mongoose from "mongoose";
+import { summarizeClosedPositions } from "../utils/pnl-summary.js";
 
 // =======================
 // 🔧 HELPERS
@@ -344,6 +345,14 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
           const matched = closeWrite.matchedCount ?? closeWrite.n ?? 0;
           if (matched !== 1) throw new Error("position_not_found");
 
+          // Leer el historial dentro de la misma transacción para devolver
+          // el acumulado ya actualizado junto con el nuevo saldo del cierre.
+          const allPositionsForSummary = await Position.find({ user: userId })
+            .session(session)
+            .select("status state positionStatus closedAt closed_at realizedPnl profit pnl")
+            .lean();
+          const realizedSummary = summarizeClosedPositions(allPositionsForSummary);
+
           const remainingOpenPositions = await Position.find({
             user: userId,
             status: { $in: ["OPEN", "open", "Open"] },
@@ -383,6 +392,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
           return {
             ok: true,
+            ...realizedSummary,
             side,
             entryPrice,
             closePrice: exit,
@@ -398,6 +408,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
             account: {
               balance: displayedBalance,
               balanceOwn: balanceAfter,
+              ...realizedSummary,
               openPnl,
               pnl: openPnl,
               realizedPnl,
