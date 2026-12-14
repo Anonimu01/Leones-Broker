@@ -99,17 +99,18 @@ async function getOrCreateWallet(userId, session) {
 
   if (!wallet) {
     const userDoc = await User.findById(userId).session(session).catch(() => null);
-
+    const balance = Number(userDoc?.balance ?? 0) || 0;
+    const credit = Number(userDoc?.credit ?? 0) || 0;
     wallet = new Wallet({
       user: userId,
-      balanceOwn: Number(userDoc?.balance || 1000),
-      balance: Number(userDoc?.balance || 1000),
-      credit: Number(userDoc?.credit || 0),
+      balanceOwn: balance,
+      balance,
+      credit,
       marginUsed: 0,
-      equity: Number(userDoc?.balance || 1000),
-      freeMargin: Number(userDoc?.balance || 1000),
+      leverageFactor: Number(userDoc?.leverage ?? userDoc?.leverageFactor ?? 1) || 1,
+      equity: balance + credit,
+      freeMargin: balance + credit,
     });
-
     await wallet.save({ session });
   }
 
@@ -130,16 +131,15 @@ async function recalc(userId, session) {
 
   let margin = 0;
   let pnl = 0;
-
   for (const p of positions) {
     margin += Number(p.marginReserved || 0);
     pnl += Number(p.pnl || 0);
   }
 
   wallet.marginUsed = margin;
-  wallet.equity = wallet.balanceOwn + pnl + wallet.credit;
-  wallet.freeMargin = wallet.equity - margin;
-
+  wallet.equity = wallet.balanceOwn + margin + pnl + wallet.credit;
+  wallet.freeMargin = Math.max(wallet.equity - margin, 0);
+  wallet.marginLevel = margin > 0 ? (wallet.equity / margin) * 100 : 0;
   await wallet.save({ session });
 }
 
@@ -154,78 +154,77 @@ export const openTrade = async ({ user, order }) => {
     const userId = user?._id || user?.id;
     if (!userId) throw new Error("invalid_user");
 
-    let { symbol, side, quantity, price, type } = order;
+    const userDoc = await User.findById(userId).session(session);
+    if (!userDoc) throw new Error("invalid_user");
 
+    let { symbol, side, quantity, price, type } = order;
     symbol = normalizeSymbol(symbol);
     side = normalizeSide(side);
     quantity = Number(quantity);
+    if (!symbol || !Number.isFinite(quantity) || quantity <= 0) throw new Error("invalid_order");
 
-    // =========================
-    // 🔥 PRICE ENGINE ROBUSTO
-    // =========================
     let entryPrice = normalizePrice(price);
-
-    // 1. precio desde frontend
-    if (entryPrice) {
-      priceCache[symbol] = entryPrice;
-    }
-
-    // 2. cache
-    if (!entryPrice) {
-      entryPrice = normalizePrice(priceCache[symbol]);
-    }
-
-    // 3. market engine
-    if (!entryPrice) {
-      entryPrice = getMarketPrice(symbol);
-    }
-
-    // 4. FALLBACK FINAL (EVITA CRASH)
+    if (entryPrice) priceCache[symbol] = entryPrice;
+    if (!entryPrice) entryPrice = normalizePrice(priceCache[symbol]);
+    if (!entryPrice) entryPrice = getMarketPrice(symbol);
     if (!entryPrice) {
       console.warn("⚠️ fallback price usado:", symbol);
-      entryPrice = 1; // evita bloqueo total del sistema
+      entryPrice = 1;
     }
-
     priceCache[symbol] = entryPrice;
 
     const wallet = await getOrCreateWallet(userId, session);
-
-    const leverage = 1;
+    const leverageValue = Number(wallet.leverageFactor ?? userDoc.leverage ?? 1);
+    const leverage = Number.isFinite(leverageValue) && leverageValue > 0 ? leverageValue : 1;
     const margin = Math.max(1, roundUSD((quantity * entryPrice) / leverage));
 
-    wallet.marginUsed += margin;
+    const ownAvailable = Math.max(Number(wallet.balanceOwn ?? 0) || 0, 0);
+    const creditAvailable = Math.max(Number(wallet.credit ?? 0) || 0, 0);
+    if (margin > ownAvailable + creditAvailable) throw new Error("insufficient_margin");
 
+    const marginReservedOwn = Math.min(margin, ownAvailable);
+    const marginReservedCredit = Math.max(margin - marginReservedOwn, 0);
+
+    wallet.balanceOwn = ownAvailable - marginReservedOwn;
+    wallet.balance = wallet.balanceOwn;
+    wallet.credit = creditAvailable - marginReservedCredit;
+    wallet.marginUsed = Number(wallet.marginUsed || 0) + margin;
     await wallet.save({ session });
 
-    const position = await Position.create(
-      [
-        {
-          user: userId,
-          symbol,
-          side,
-          type: type || "MARKET",
-          qty: quantity,
-          entryPrice,
-          currentPrice: entryPrice,
-          marginReserved: margin,
-          pnl: 0,
-          status: "OPEN",
-        },
-      ],
-      { session }
-    );
+    userDoc.balance = wallet.balanceOwn;
+    userDoc.credit = wallet.credit;
+    await userDoc.save({ session });
+
+    const [position] = await Position.create([{
+      user: userId,
+      symbol,
+      side,
+      type: type || "MARKET",
+      qty: quantity,
+      entryPrice,
+      currentPrice: entryPrice,
+      marginReserved: margin,
+      marginReservedOwn,
+      marginReservedCredit,
+      leverage,
+      pnl: 0,
+      status: "OPEN",
+    }], { session });
 
     await recalc(userId, session);
-
     await session.commitTransaction();
     session.endSession();
 
-    return { ok: true, data: position[0] };
-
+    return {
+      ok: true,
+      data: position,
+      balance: wallet.balanceOwn,
+      marginUsed: wallet.marginUsed,
+      freeMargin: wallet.freeMargin,
+    };
   } catch (err) {
     await session.abortTransaction();
     session.endSession();
-
     return { ok: false, error: err.message };
   }
 };
@@ -239,15 +238,18 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
   try {
     const userId = user?._id || user?.id;
+    if (!userId) throw new Error("invalid_user");
 
-    const position = await Position.findById(positionId).session(session);
-    const ownerId = position?.user?._id || position?.user;
-    if (!position || String(ownerId) !== String(userId)) throw new Error("position_not_found");
+    const position = await Position.findOne({
+      _id: positionId,
+      user: userId,
+      status: "OPEN",
+    }).session(session);
+
+    if (!position) throw new Error("position_not_found");
 
     const exit = normalizePrice(closePrice);
-    if (!exit) {
-      throw new Error("live_quote_unavailable");
-    }
+    if (!exit) throw new Error("live_quote_unavailable");
 
     const pnl = roundUSD(computePnl({
       side: position.side,
@@ -257,29 +259,49 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     }));
 
     const wallet = await getOrCreateWallet(userId, session);
+    const marginReservedOwn = Number(position.marginReservedOwn ?? 0) || 0;
+    const marginReservedCredit = Number(position.marginReservedCredit ?? 0) || 0;
 
-    wallet.balanceOwn += pnl;
+    // Devolver el margen a su fuente original y aplicar el P/L una sola vez.
+    wallet.balanceOwn = Number(wallet.balanceOwn || 0) + marginReservedOwn + pnl;
     wallet.balance = wallet.balanceOwn;
-
-    await wallet.save({ session });
+    wallet.credit = Number(wallet.credit || 0) + marginReservedCredit;
 
     position.status = "CLOSED";
     position.closePrice = exit;
+    position.currentPrice = exit;
     position.pnl = pnl;
-
+    position.realizedPnl = pnl;
+    position.closedAt = new Date();
     await position.save({ session });
 
-    await recalc(userId, session);
+    await User.updateOne(
+      { _id: userId },
+      { $set: { balance: wallet.balanceOwn, credit: wallet.credit } },
+      { session }
+    );
 
+    await recalc(userId, session);
     await session.commitTransaction();
     session.endSession();
 
-    return { ok: true, pnl, balance: wallet.balanceOwn };
-
+    return {
+      ok: true,
+      pnl,
+      balance: wallet.balanceOwn,
+      marginReleased: Number(position.marginReserved || 0),
+      account: {
+        balance: wallet.balanceOwn,
+        balanceOwn: wallet.balanceOwn,
+        credit: wallet.credit,
+        marginUsed: wallet.marginUsed,
+        equity: wallet.equity,
+        freeMargin: wallet.freeMargin,
+      },
+    };
   } catch (err) {
     await session.abortTransaction();
     session.endSession();
-
     return { ok: false, error: err.message };
   }
 };
