@@ -11,6 +11,12 @@ function normalizePrice(value) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+// El saldo de la cuenta se contabiliza en dólares enteros.
+function roundUSD(value) {
+  const n = Number(value) || 0;
+  return Math.sign(n) * Math.round(Math.abs(n));
+}
+
 // =======================
 // 🔥 SYMBOL NORMALIZER
 // =======================
@@ -185,7 +191,7 @@ export const openTrade = async ({ user, order }) => {
     const wallet = await getOrCreateWallet(userId, session);
 
     const leverage = 1;
-    const margin = (quantity * entryPrice) / leverage;
+    const margin = Math.max(1, roundUSD((quantity * entryPrice) / leverage));
 
     wallet.marginUsed += margin;
 
@@ -243,12 +249,12 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
       throw new Error("live_quote_unavailable");
     }
 
-    const pnl = computePnl({
+    const pnl = roundUSD(computePnl({
       side: position.side,
       entryPrice: position.entryPrice,
       exitPrice: exit,
       qty: position.qty,
-    });
+    }));
 
     const wallet = await getOrCreateWallet(userId, session);
 
@@ -294,12 +300,12 @@ export const updateLivePrice = async ({ symbol, price }) => {
     for (const p of positions) {
       if (normalizeSymbol(p.symbol) !== clean) continue;
 
-      const pnl = computePnl({
+      const pnl = roundUSD(computePnl({
         side: p.side,
         entryPrice: p.entryPrice,
         exitPrice: live,
         qty: p.qty,
-      });
+      }));
 
       p.currentPrice = live;
       p.pnl = pnl;
