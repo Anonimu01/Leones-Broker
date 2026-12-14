@@ -5876,7 +5876,7 @@ async function loadPositions() {
     const activePrice = quote?.price ?? TR.symbolPrices?.[meta?.symbol]?.price ?? null;
 
     const dashboardPanel = document.getElementById('dashboardPanel');
-    if (dashboardPanel) {
+    if (dashboardPanel && dashboardPanel.dataset.leonesBuilt !== '1') {
       dashboardPanel.innerHTML = `
         <div style="padding:16px;border:1px solid rgba(255,255,255,.06);border-radius:16px;background:#0b0b0b;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -5898,10 +5898,11 @@ async function loadPositions() {
           </div>
         </div>
       `;
+      dashboardPanel.dataset.leonesBuilt = '1';
     }
 
     const marketPanel = document.getElementById('marketPanel') || document.getElementById('marketsPanel');
-    if (marketPanel) {
+    if (marketPanel && marketPanel.dataset.leonesBuilt !== '1') {
       marketPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -5927,10 +5928,11 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      marketPanel.dataset.leonesBuilt = '1';
     }
 
     const tradingPanel = document.getElementById('tradingPanel');
-    if (tradingPanel) {
+    if (tradingPanel && tradingPanel.dataset.leonesBuilt !== '1') {
       tradingPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6000,10 +6002,11 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      tradingPanel.dataset.leonesBuilt = '1';
     }
 
     const positionsPanel = document.getElementById('positionsPanel');
-    if (positionsPanel) {
+    if (positionsPanel && positionsPanel.dataset.leonesBuilt !== '1') {
       positionsPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6013,10 +6016,11 @@ async function loadPositions() {
           <div id="brokerPositionsListBottom" style="display:grid;gap:8px;"></div>
         </section>
       `;
+      positionsPanel.dataset.leonesBuilt = '1';
     }
 
     const assetsPanel = document.getElementById('assetsPanel');
-    if (assetsPanel) {
+    if (assetsPanel && assetsPanel.dataset.leonesBuilt !== '1') {
       assetsPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6035,6 +6039,7 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      assetsPanel.dataset.leonesBuilt = '1';
     }
   }
 
