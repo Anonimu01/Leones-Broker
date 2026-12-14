@@ -3851,11 +3851,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   const warn = (...a) => { try { console.warn('[BROKER-EXT2-REAL]', ...a); } catch (e) {} };
 
   let ACCOUNT = {
-    balance: 1000,
-    equity: 1000,
+    balance: 0,
+    equity: 0,
     usedMargin: 0,
-    freeMargin: 1000,
-    marginLevel: 100
+    freeMargin: 0,
+    marginLevel: 0
   };
 
   let OPEN_TRADES = [];
