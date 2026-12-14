@@ -4648,16 +4648,23 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     return { requiredMargin, qty, notional: pos };
   }
 
+  function normalizeQuoteSymbolKey(value = '') {
+    return String(value || '')
+      .trim()
+      .toUpperCase()
+      .replace(/^(OANDA:|FOREX:|FX:|CURRENCY:|C:|X:|BINANCE:|NASDAQ:|INDEX:|I:|TVC:)/, '')
+      .replace(/[^A-Z0-9]/g, '');
+  }
+
   function currentQuote(symbol) {
     const map = quoteMap();
-    const raw = String(symbol || '').toUpperCase();
-    const direct = map.get(raw);
+    const direct = map.get(String(symbol || '').toUpperCase());
     if (direct) return direct;
 
-    const clean = normalizeSymbol(raw);
+    const clean = normalizeQuoteSymbolKey(symbol);
     if (!clean) return null;
     for (const quote of map.values()) {
-      if (normalizeSymbol(quote?.symbol || quote?.ticker || '') === clean) return quote;
+      if (normalizeQuoteSymbolKey(quote?.symbol || quote?.ticker || '') === clean) return quote;
     }
     return null;
   }
@@ -5619,9 +5626,9 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
   // Enviar la última cotización visible como respaldo. El servidor primero
   // intenta usar su propio proveedor y solo usa este precio si no tiene uno.
-  const normalizedSymbol = normalizeSymbol(symbol);
+  const normalizedSymbol = normalizeQuoteSymbolKey(symbol);
   const matchingQuote = (state.quotes || []).find((quote) =>
-    normalizeSymbol(quote?.symbol || quote?.ticker || '') === normalizedSymbol
+    normalizeQuoteSymbolKey(quote?.symbol || quote?.ticker || '') === normalizedSymbol
   );
   const quoteRecords = [
     currentQuote(symbol),
