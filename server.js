@@ -66,6 +66,7 @@ mongoose.connection.on("connected", () => {
     const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
     if (typeof stopFn === "function") global.stopRiskWatcher = stopFn;
+    startSimulatedMarketTicker();
     console.log(`🛡️ Risk watcher iniciado (interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%)`);
   } catch (e) {
     console.error("Error iniciando risk watcher:", e);
@@ -221,6 +222,11 @@ const io = new IOServer(httpServer, {
     methods: ["GET", "POST"],
     credentials: true,
   },
+  pingInterval: 25000,
+  pingTimeout: 60000,
+  connectTimeout: 45000,
+  upgradeTimeout: 30000,
+  transports: ["websocket", "polling"],
 });
 
 const priceHandler = new PriceHandler(io);
@@ -236,6 +242,9 @@ global.getExecutablePriceForSymbol = (symbol, side = null, action = "mark") => {
   return Number.isFinite(price) && price > 0 ? price : null;
 };
 global.resolveLivePrice = resolvePriceWithFallback;
+global.isSimulatedTradingMode = isSimulatedTradingMode;
+global.getSimulatedMarketQuote = getSimulatedMarketQuote;
+global.repairSimulatedForexPosition = repairLegacySimulatedForexPosition;
 
 
 
@@ -246,6 +255,136 @@ global.resolveLivePrice = resolvePriceWithFallback;
 const openTradeLocks = new Map();
 const liveSyncTimers = new Map();
 const activeOrders = new Set();
+const simulatedMarketState = new Map();
+const simulatedActiveSymbols = new Set();
+let simulatedMarketTimer = null;
+
+function isSimulatedTradingMode() {
+  return String(process.env.TRADING_PRICE_MODE || "simulated").trim().toLowerCase() !== "live";
+}
+
+function getSimulatedMarketConfig(symbol) {
+  const clean = normalizeSymbol(symbol);
+  const basePrices = {
+    EURUSD: 1.07456, GBPUSD: 1.27000, USDJPY: 150.000,
+    AUDUSD: 0.66000, NZDUSD: 0.61000, USDCAD: 1.35000,
+    USDCHF: 0.88000, EURGBP: 0.85000, EURJPY: 161.000,
+    GBPJPY: 190.000, XAUUSD: 2350.00, XAGUSD: 28.50,
+    BTCUSD: 65000.00, BTCUSDT: 65000.00, ETHUSD: 3000.00,
+    ETHUSDT: 3000.00, SOLUSD: 145.00, BNBUSD: 550.00,
+    SPX: 5200.00, NAS100: 18500.00, AAPL: 190.00,
+    TSLA: 250.00, NVDA: 900.00
+  };
+  const isCrypto = /^(BTC|ETH|SOL|BNB|ADA|XRP|DOGE|LTC|BCH|AVAX|DOT|LINK)/.test(clean);
+  const isForex = /^[A-Z]{6}$/.test(clean) && !isCrypto;
+  const isJpy = isForex && clean.endsWith("JPY");
+  const isMetal = /^(XAU|XAG)/.test(clean);
+  const basePrice = basePrices[clean] ??
+    (isForex ? (isJpy ? 150 : 1.00000) : isCrypto ? 100 : 100);
+  const decimals = isJpy ? 3 : isForex ? 5 : basePrice >= 1000 ? 2 : 4;
+  const spread = isJpy ? 0.004 : isForex ? 0.00004 : isMetal ? 0.04 : isCrypto ? Math.max(basePrice * 0.0002, 0.01) : Math.max(basePrice * 0.0001, 0.001);
+  const step = isJpy ? 0.006 : isForex ? 0.00008 : isMetal ? 0.20 : isCrypto ? Math.max(basePrice * 0.0008, 0.01) : Math.max(basePrice * 0.0005, 0.001);
+  return { clean, basePrice, decimals, spread, step, isForex, isCrypto };
+}
+
+function getSimulatedMarketQuote(symbol, advance = false) {
+  const config = getSimulatedMarketConfig(symbol);
+  if (!config.clean) return null;
+
+  const now = Date.now();
+  let state = simulatedMarketState.get(config.clean);
+  if (!state) {
+    state = { price: config.basePrice, updatedAt: now };
+    simulatedMarketState.set(config.clean, state);
+  } else if (advance && now - state.updatedAt >= 850) {
+    const movement = (Math.random() - 0.5) * config.step;
+    state.price = Math.max(config.basePrice * 0.0001, state.price + movement);
+    state.price = Number(state.price.toFixed(config.decimals));
+    state.updatedAt = now;
+  }
+
+  const mid = Number(state.price.toFixed(config.decimals));
+  const halfSpread = config.spread / 2;
+  return {
+    symbol: config.clean,
+    price: mid,
+    bid: Number((mid - halfSpread).toFixed(config.decimals)),
+    ask: Number((mid + halfSpread).toFixed(config.decimals)),
+    ts: state.updatedAt,
+    updatedAt: new Date(state.updatedAt).toISOString(),
+    source: "platform-simulated",
+    simulated: true,
+  };
+}
+
+async function repairLegacySimulatedForexPosition(position, marketPrice) {
+  if (!isSimulatedTradingMode() || !position) return null;
+  const clean = normalizeSymbol(position.symbol || "");
+  const isForex = /^[A-Z]{6}$/.test(clean) &&
+    !/^(BTC|ETH|SOL|BNB|ADA|XRP|DOGE|LTC|BCH|AVAX|DOT|LINK)/.test(clean);
+  const entry = Number(position.entryPrice || 0);
+  const price = Number(marketPrice);
+  if (!isForex || !Number.isFinite(entry) || entry <= 0 || !Number.isFinite(price) || price <= 0) return null;
+
+  const ratio = Math.max(entry, price) / Math.min(entry, price);
+  if (ratio <= 20) return null;
+
+  const oldQty = Number(position.qty ?? position.quantity ?? 0);
+  const margin = Math.max(Number(position.marginReserved || 0), 0);
+  const leverage = Math.max(Number(position.leverage || 1), 1);
+  const oldNotional = Math.max(oldQty * entry, 0);
+  const preservedNotional = margin > 0 ? margin * leverage : oldNotional;
+  if (!Number.isFinite(preservedNotional) || preservedNotional <= 0) return null;
+
+  const correctedQty = Number((preservedNotional / price).toFixed(8));
+  if (!Number.isFinite(correctedQty) || correctedQty <= 0) return null;
+
+  const originalEntry = entry;
+  const originalQty = oldQty;
+  const correctedAt = new Date();
+  const result = await Position.updateOne(
+    { _id: position._id, user: position.user, status: { $in: ["OPEN", "open", "Open"] }, entryPrice: originalEntry },
+    { $set: {
+      entryPrice: price,
+      currentPrice: price,
+      qty: correctedQty,
+      pnl: 0,
+      unrealizedPnl: 0,
+      priceCorrectionOriginalEntry: originalEntry,
+      priceCorrectionOriginalQty: originalQty,
+      priceCorrectionAt: correctedAt,
+      priceMode: "simulated",
+      updatedAt: correctedAt,
+    } }
+  ).catch((error) => {
+    console.error("No se pudo reparar el precio Forex antiguo:", error?.message || error);
+    return null;
+  });
+
+  const matched = result?.matchedCount ?? result?.n ?? 0;
+  if (matched !== 1) return null;
+
+  console.warn("[SIMULATION] Posición Forex con entrada corrupta rebasada", {
+    positionId: String(position._id), symbol: clean,
+    oldEntry: originalEntry, newEntry: price,
+    oldQty: originalQty, newQty: correctedQty,
+    preservedNotional, marginReserved: margin,
+  });
+
+  return {
+    ...position,
+    entryPrice: price,
+    currentPrice: price,
+    qty: correctedQty,
+    pnl: 0,
+    unrealizedPnl: 0,
+    priceCorrectionOriginalEntry: originalEntry,
+    priceCorrectionOriginalQty: originalQty,
+    priceCorrectionAt: correctedAt,
+    priceMode: "simulated",
+    updatedAt: correctedAt,
+  };
+}
 
 function makeOpenLockKey(userId, symbol, side, qty) {
   return `${String(userId || "")}:${String(symbol || "")}:${String(side || "")}:${String(qty || "")}`;
@@ -750,6 +889,15 @@ function getCurrentPriceForSymbol(symbol) {
 }
 
 async function resolvePriceWithFallback(symbol, body = {}, side = null, action = "mark") {
+  if (isSimulatedTradingMode()) {
+    const quote = getSimulatedMarketQuote(symbol, false);
+    if (!quote) return null;
+    simulatedActiveSymbols.add(quote.symbol);
+    safeStorePrice(quote.symbol, quote.price, quote);
+    const executable = getExecutablePriceFromQuote(quote, side, action);
+    return Number.isFinite(executable) && executable > 0 ? executable : quote.price;
+  }
+
   const direct = normalizePrice(body);
   if (direct) return direct;
 
@@ -941,13 +1089,23 @@ async function buildAccountForUser(userDoc) {
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
   const openPnl = (openPositions || []).reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0);
+  const floatingProfit = Number((openPositions || []).reduce((sum, p) => sum + Math.max(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0, 0), 0).toFixed(2));
+  const floatingLoss = Number((openPositions || []).reduce((sum, p) => sum + Math.max(-(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0), 0).toFixed(2));
   const realizedSummary = summarizeClosedPositions(allPositions);
+  const liveTotalProfit = Number((realizedSummary.totalProfit + floatingProfit).toFixed(2));
+  const liveTotalLoss = Number((realizedSummary.totalLoss + floatingLoss).toFixed(2));
+  const liveNetProfitLoss = Number((liveTotalProfit - liveTotalLoss).toFixed(2));
   const normalizedWallet = normalizeWalletSnapshot(walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance } : { balanceOwn: balance, balance }, openPnl);
 
   return {
     account: {
       ...normalizedWallet,
       ...realizedSummary,
+      floatingProfit,
+      floatingLoss,
+      liveTotalProfit,
+      liveTotalLoss,
+      liveNetProfitLoss,
       name:
       userDoc.name ||
       userDoc.username ||
@@ -1122,6 +1280,8 @@ async function syncLivePnLForSymbol(symbol) {
     if (!matchedRows.length) return;
     const updateTime = new Date();
     for (const pos of matchedRows) {
+      const repaired = await repairLegacySimulatedForexPosition(pos, currentPrice);
+      if (repaired) Object.assign(pos, repaired);
       const livePnl = computePositionPnl(pos, currentPrice);
       await Position.updateOne(
         {
@@ -1164,6 +1324,34 @@ async function syncLivePnLForSymbol(symbol) {
   } catch (e) {
     console.warn("syncLivePnL failed:", e?.message || e);
   }
+}
+
+function startSimulatedMarketTicker() {
+  if (simulatedMarketTimer || !isSimulatedTradingMode()) return;
+
+  simulatedMarketTimer = setInterval(async () => {
+    try {
+      if (!isSimulatedTradingMode()) return;
+      const openPositions = await Position.find({
+        status: { $in: ["OPEN", "open", "Open"] }
+      }).select("symbol").lean();
+
+      for (const position of openPositions) {
+        const symbol = normalizeSymbol(position.symbol);
+        if (symbol) simulatedActiveSymbols.add(symbol);
+      }
+
+      for (const symbol of simulatedActiveSymbols) {
+        const quote = getSimulatedMarketQuote(symbol, true);
+        if (quote) safeStorePrice(symbol, quote.price, quote);
+      }
+    } catch (error) {
+      console.warn("[SIMULATION] Error actualizando precios:", error?.message || error);
+    }
+  }, 1000);
+
+  simulatedMarketTimer.unref?.();
+  console.log("[SIMULATION] Motor de precios iniciado: un tick por segundo y símbolo.");
 }
 
 async function applyCloseToPosition({ user, positionDoc, currentPrice, source = "api/trade/close" }) {
@@ -2249,6 +2437,14 @@ app.post("/api/trade/open", async (req, res) => {
       });
     }
 
+    const requestedNotional = Number(body.notional ?? body.amount ?? body.positionSize);
+    if (Number.isFinite(requestedNotional) && requestedNotional > 0) {
+      qty = Number((requestedNotional / price).toFixed(8));
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return res.status(400).json({ ok: false, error: "invalid_quantity", message: "La cantidad calculada no es válida." });
+    }
+
     const notional = Number((qty * price).toFixed(2));
     const requiredMargin = Number((notional / leverage).toFixed(2));
 
@@ -2335,6 +2531,7 @@ app.post("/api/trade/open", async (req, res) => {
           currentPrice: price,
           marginReserved: requiredMargin,
           leverage,
+          priceMode: isSimulatedTradingMode() ? "simulated" : "live",
           pnl: 0,
           unrealizedPnl: 0,
           status: "OPEN",
@@ -2476,6 +2673,7 @@ function safeStorePrice(symbol, price, rawData = null) {
   }
 
   console.log("📥 PRICE UPDATE:", clean, numeric);
+  try { scheduleLivePnLSync(clean); } catch {}
   return true;
 }
 
@@ -2556,7 +2754,7 @@ async function fetchPolygonLastPrice(symbol, side = null, action = "mark") {
 
 
 async function safeAutoSubscribeDefaults() {
-  if (!polygonSocket?.subscribe) return;
+  if (!polygonSocket?.subscribe || isSimulatedTradingMode()) return;
 
   const subscriptions = [
     { symbol: "X:BTCUSD", kind: "trades" },
@@ -2626,7 +2824,12 @@ io.on("connection", (socket) => {
       console.log("CLEAN:", cleanSymbol);
       console.log("POLYGON:", polygonSymbol);
       console.log("KIND:", kind || "trades");
-      if (polygonSocket?.subscribe && polygonSymbol) {
+      if (isSimulatedTradingMode()) {
+        simulatedActiveSymbols.add(cleanSymbol);
+        const quote = getSimulatedMarketQuote(cleanSymbol, false);
+        if (quote) safeStorePrice(cleanSymbol, quote.price, quote);
+        console.log("[SIMULATION] Símbolo suscrito:", cleanSymbol);
+      } else if (polygonSocket?.subscribe && polygonSymbol) {
         polygonSocket.subscribe(polygonSymbol, kind || "trades");
         console.log("✅ POLYGON SUBSCRIBED:", polygonSymbol);
       } else {
@@ -2663,7 +2866,9 @@ io.on("connection", (socket) => {
    ====================================================== */
 
 try {
-  if (!process.env.POLYGON_API_KEY) {
+  if (isSimulatedTradingMode()) {
+    console.log("[SIMULATION] Modo simulado activo; Polygon no controla precios de trading.");
+  } else if (!process.env.POLYGON_API_KEY) {
     console.warn("⚠️ POLYGON_API_KEY no definido — realtime limitado");
   } else {
     polygonSocket = new PolygonSocket({
