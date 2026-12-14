@@ -76,6 +76,21 @@ const PositionSchema = new mongoose.Schema(
       min: 0,
     },
 
+    // Desglose del margen debitado del saldo propio y del crédito.
+    // Los valores 0 permiten cerrar posiciones antiguas sin devolver
+    // margen que nunca fue descontado del saldo principal.
+    marginReservedOwn: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    marginReservedCredit: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     leverage: {
       type: Number,
       default: 1,
