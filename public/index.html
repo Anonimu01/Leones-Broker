@@ -4523,111 +4523,114 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     return quoteMap().get(String(symbol || '').toUpperCase()) || null;
   }
 
+  function getOrderFields(ids) {
+    return ids.map((id) => document.getElementById(id)).filter(Boolean);
+  }
+
+  function getVisibleOrderField(ids) {
+    const fields = getOrderFields(ids);
+    const visible = fields.filter((field) => {
+      try { return field.getClientRects().length > 0; } catch { return false; }
+    });
+    const candidates = visible.length ? visible : fields;
+    return candidates.find((field) => String(field.value ?? '').trim() !== '') || candidates[0] || null;
+  }
+
   function getOrderType() {
     return (
-      document.getElementById('order-type')?.value ||
-      document.getElementById('order-type-bottom')?.value ||
+      getVisibleOrderField([
+        'order-type-workspace',
+        'order-type',
+        'order-type-bottom-workspace',
+        'order-type-bottom'
+      ])?.value ||
       window.__ORDER_TYPE__ ||
       'Market'
     );
   }
 
   function getOrderPrice() {
-    const top = parseFloat(document.getElementById('order-price')?.value);
-    const bottom = parseFloat(document.getElementById('order-price-bottom')?.value);
-
-    if (Number.isFinite(top)) return top;
-    if (Number.isFinite(bottom)) return bottom;
-    return NaN;
+    const field = getVisibleOrderField([
+      'order-price-workspace',
+      'order-price',
+      'order-price-bottom-workspace',
+      'order-price-bottom'
+    ]);
+    const price = parseFloat(field?.value);
+    return Number.isFinite(price) ? price : NaN;
   }
 
   function syncOrderTypeBoxes(typeValue) {
     const type = String(typeValue || 'Market');
     const showPrice = type !== 'Market';
 
-    const priceBox = document.getElementById('priceBox');
-    const priceBoxBottom = document.getElementById('priceBoxBottom');
+    for (const id of ['priceBox', 'priceBoxBottom', 'priceBox-workspace', 'priceBoxBottom-workspace']) {
+      const box = document.getElementById(id);
+      if (box) box.style.display = showPrice ? 'block' : 'none';
+    }
 
-    if (priceBox) priceBox.style.display = showPrice ? 'block' : 'none';
-    if (priceBoxBottom) priceBoxBottom.style.display = showPrice ? 'block' : 'none';
-
-    const topType = document.getElementById('order-type');
-    const bottomType = document.getElementById('order-type-bottom');
-
-    if (topType && topType.value !== type) topType.value = type;
-    if (bottomType && bottomType.value !== type) bottomType.value = type;
+    for (const id of ['order-type', 'order-type-workspace', 'order-type-bottom', 'order-type-bottom-workspace']) {
+      const field = document.getElementById(id);
+      if (field && field.value !== type) field.value = type;
+    }
 
     window.__ORDER_TYPE__ = type;
     window.__ORDER_PRICE__ = getOrderPrice();
   }
 
   function syncOrderFields() {
-    const topType = document.getElementById('order-type');
-    const bottomType = document.getElementById('order-type-bottom');
-
-    if (topType && bottomType) {
-      if (!topType.dataset.bound) {
-        topType.dataset.bound = '1';
-        topType.addEventListener('change', () => {
-          bottomType.value = topType.value;
-          syncOrderTypeBoxes(topType.value);
-          syncOrderFields();
+    const bindGroup = (fields, eventName, onChange) => {
+      fields.forEach((field) => {
+        if (field.dataset.leonesBound === '1') return;
+        field.dataset.leonesBound = '1';
+        field.addEventListener(eventName, () => {
+          fields.forEach((other) => {
+            if (other !== field && other.value !== field.value) other.value = field.value;
+          });
+          onChange(field);
         });
-      }
-
-      if (!bottomType.dataset.bound) {
-        bottomType.dataset.bound = '1';
-        bottomType.addEventListener('change', () => {
-          topType.value = bottomType.value;
-          syncOrderTypeBoxes(bottomType.value);
-          syncOrderFields();
-        });
-      }
-
-      bottomType.value = topType.value || bottomType.value || 'Market';
-      syncOrderTypeBoxes(bottomType.value);
-    } else {
-      syncOrderTypeBoxes(topType?.value || bottomType?.value || 'Market');
-    }
-
-    const topPrice = document.getElementById('order-price');
-    const bottomPrice = document.getElementById('order-price-bottom');
-    if (topPrice && bottomPrice && !topPrice.dataset.bound) {
-      topPrice.dataset.bound = '1';
-      bottomPrice.dataset.bound = '1';
-      topPrice.addEventListener('input', () => { bottomPrice.value = topPrice.value; });
-      bottomPrice.addEventListener('input', () => { topPrice.value = bottomPrice.value; });
-    }
-
-    const topAmount = document.getElementById('brokerOrderSize');
-    const bottomAmount = document.getElementById('brokerOrderSizeBottom');
-    if (topAmount && bottomAmount && !topAmount.dataset.bound) {
-      topAmount.dataset.bound = '1';
-      bottomAmount.dataset.bound = '1';
-      topAmount.addEventListener('input', () => {
-        bottomAmount.value = topAmount.value;
-        LAST_AMOUNT = topAmount.value || LAST_AMOUNT;
-        renderMargin();
       });
-      bottomAmount.addEventListener('input', () => {
-        topAmount.value = bottomAmount.value;
-        LAST_AMOUNT = bottomAmount.value || LAST_AMOUNT;
-        renderMargin();
-      });
-    }
+    };
+
+    const typeFields = getOrderFields([
+      'order-type', 'order-type-workspace',
+      'order-type-bottom', 'order-type-bottom-workspace'
+    ]);
+    const priceFields = getOrderFields([
+      'order-price', 'order-price-workspace',
+      'order-price-bottom', 'order-price-bottom-workspace'
+    ]);
+    const amountFields = getOrderFields([
+      'brokerOrderSize', 'brokerOrderSize-workspace', 'brokerOrderSizeBottom'
+    ]);
+
+    bindGroup(typeFields, 'change', (field) => {
+      window.__ORDER_TYPE__ = field.value;
+      syncOrderTypeBoxes(field.value);
+    });
+    bindGroup(priceFields, 'input', () => {
+      window.__ORDER_PRICE__ = getOrderPrice();
+    });
+    bindGroup(amountFields, 'input', (field) => {
+      LAST_AMOUNT = field.value || LAST_AMOUNT;
+      renderMargin();
+    });
 
     if (LAST_AMOUNT !== null) {
-      if (topAmount && !topAmount.value) topAmount.value = LAST_AMOUNT;
-      if (bottomAmount && !bottomAmount.value) bottomAmount.value = LAST_AMOUNT;
+      amountFields.forEach((field) => {
+        if (!field.value) field.value = LAST_AMOUNT;
+      });
     }
 
-    window.__ORDER_TYPE__ = getOrderType();
+    const selectedType = getOrderType();
+    syncOrderTypeBoxes(selectedType);
+    window.__ORDER_TYPE__ = selectedType;
     window.__ORDER_PRICE__ = getOrderPrice();
     renderMargin();
   }
 
   function renderMargin() {
-    const size = Number(document.getElementById('brokerOrderSize')?.value || document.getElementById('brokerOrderSizeBottom')?.value || 0);
+    const size = Number(getVisibleOrderField(['brokerOrderSize-workspace', 'brokerOrderSize', 'brokerOrderSizeBottom'])?.value || LAST_AMOUNT || 0);
     const meta = getActiveSymbolMeta();
     const q = meta ? currentQuote(meta.symbol) : null;
     const price = q?.price ?? TR.symbolPrices?.[meta?.symbol]?.price ?? 0;
@@ -5547,7 +5550,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 }
   async function placeOrder(side) {
     const meta = getActiveSymbolMeta();
-    const size = Number(document.getElementById('brokerOrderSize')?.value || document.getElementById('brokerOrderSizeBottom')?.value || 0);
+    const size = Number(getVisibleOrderField(['brokerOrderSize-workspace', 'brokerOrderSize', 'brokerOrderSizeBottom'])?.value || LAST_AMOUNT || 0);
     const lev = effectiveLeverage(meta) || 1;
     const orderType = getOrderType();
     const priceVal = getOrderPrice();
@@ -6004,7 +6007,7 @@ async function loadPositions() {
             <div style="display:grid;gap:10px;">
               <div style="margin-bottom:8px">
                 <label class="muted-small">Tipo</label>
-                <select id="order-type-bottom" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
+                <select id="order-type-bottom-workspace" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
                   <option>Market</option>
                   <option>Limit</option>
                   <option>Stop Loss</option>
@@ -6013,10 +6016,10 @@ async function loadPositions() {
                 </select>
               </div>
 
-              <div id="priceBoxBottom" style="display:none;">
+              <div id="priceBoxBottom-workspace" style="display:none;">
                 <label style="display:grid;gap:6px;">
                   <span style="font-size:12px;opacity:.75;">Precio</span>
-                  <input id="order-price-bottom" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
+                  <input id="order-price-bottom-workspace" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
                 </label>
               </div>
 
@@ -6189,7 +6192,7 @@ async function loadPositions() {
       <div style="display:grid;gap:10px;">
         <div style="margin-bottom:8px">
           <label class="muted-small">Tipo</label>
-          <select id="order-type" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
+          <select id="order-type-workspace" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
             <option>Market</option>
             <option>Limit</option>
             <option>Stop Loss</option>
@@ -6198,16 +6201,16 @@ async function loadPositions() {
           </select>
         </div>
 
-        <div id="priceBox" style="display:none;">
+        <div id="priceBox-workspace" style="display:none;">
           <label style="display:grid;gap:6px;">
             <span style="font-size:12px;opacity:.75;">Precio</span>
-            <input id="order-price" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
+            <input id="order-price-workspace" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
           </label>
         </div>
 
         <label style="display:grid;gap:6px;">
           <span style="font-size:12px;opacity:.75;">Monto / tamaño</span>
-          <input id="brokerOrderSize" type="number" min="0" step="0.01" placeholder="100" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
+          <input id="brokerOrderSize-workspace" type="number" min="0" step="0.01" placeholder="100" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
         </label>
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -6414,9 +6417,12 @@ async function loadPositions() {
 
         if (
           ev.target.id === 'brokerOrderSize' ||
+          ev.target.id === 'brokerOrderSize-workspace' ||
           ev.target.id === 'brokerOrderSizeBottom' ||
           ev.target.id === 'order-price' ||
-          ev.target.id === 'order-price-bottom'
+          ev.target.id === 'order-price-workspace' ||
+          ev.target.id === 'order-price-bottom' ||
+          ev.target.id === 'order-price-bottom-workspace'
         ) {
           renderMargin();
         }
@@ -6425,7 +6431,12 @@ async function loadPositions() {
           applySearchValue(ev.target.value);
         }
 
-        if (ev.target.id === 'order-type' || ev.target.id === 'order-type-bottom') {
+        if (
+          ev.target.id === 'order-type' ||
+          ev.target.id === 'order-type-workspace' ||
+          ev.target.id === 'order-type-bottom' ||
+          ev.target.id === 'order-type-bottom-workspace'
+        ) {
           syncOrderTypeBoxes(ev.target.value);
           syncOrderFields();
         }
