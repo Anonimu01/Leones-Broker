@@ -47,13 +47,17 @@ export const getMyWallet = async (req, res) => {
     const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : Infinity;
 
     return res.json({
+      // Saldo disponible: efectivo no reservado más el P/L flotante.
       balance: Math.round((balanceOwn + unreal) * 100) / 100,
-      balanceOwn: wallet.balanceOwn,
+      balanceOwn: Math.round(balanceOwn * 100) / 100,
       credit: wallet.credit,
       marginUsed: wallet.marginUsed,
       leverageFactor: wallet.leverageFactor,
-      pnl: unreal,
-      equity,
+      pnl: Math.round(unreal * 100) / 100,
+      openPnl: Math.round(unreal * 100) / 100,
+      equity: Math.round(equity * 100) / 100,
+      freeMargin: Math.max(Math.round((balanceOwn + credit + unreal) * 100) / 100, 0),
+      availableBalance: Math.max(Math.round((balanceOwn + credit + unreal) * 100) / 100, 0),
       marginLevel,
       positions // para que frontend muestre detalles
     });
