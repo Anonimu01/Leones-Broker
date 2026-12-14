@@ -263,127 +263,183 @@ export const openTrade = async ({ user, order }) => {
 // 🔴 CLOSE TRADE
 // =======================
 export const closeTrade = async ({ user, positionId, closePrice }) => {
+  const userId = getUserId(user);
+  if (!userId) return { ok: false, error: "invalid_user" };
+
+  const exit = normalizePrice(closePrice);
+  if (!exit) return { ok: false, error: "live_quote_unavailable" };
+
   const session = await mongoose.startSession();
-  session.startTransaction();
+  const maxAttempts = 5;
 
   try {
-    const userId = getUserId(user);
-    if (!userId) throw new Error("invalid_user");
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        // withTransaction reintenta los errores transitorios del driver.
+        // El bucle exterior cubre WriteConflict (código 112) aunque el servidor
+        // no devuelva la etiqueta TransientTransactionError.
+        const result = await session.withTransaction(async () => {
+          const position = await Position.findOne({
+            _id: positionId,
+            user: userId,
+            status: { $in: ["OPEN", "open", "Open"] },
+          }).session(session);
 
-    // Solo se permite cerrar una posición abierta perteneciente al usuario.
-    const position = await Position.findOne({
-      _id: positionId,
-      user: userId,
-      status: { $in: ["OPEN", "open", "Open"] },
-    }).session(session);
+          if (!position) throw new Error("position_not_found");
 
-    if (!position) throw new Error("position_not_found");
+          // Compatibilidad con posiciones guardadas por versiones anteriores.
+          const entryPrice = Number(
+            position.entryPrice ?? position.openPrice ?? position.price ?? position.avgPrice ?? 0
+          );
+          const quantity = Number(
+            position.qty ?? position.quantity ?? position.amount ?? position.size ?? 0
+          );
+          const side = String(position.side || position.direction || "BUY").toUpperCase();
+          const sign = ["SELL", "SHORT", "PUT", "BEAR"].includes(side) ? -1 : 1;
 
-    const exit = normalizePrice(closePrice);
-    if (!exit) throw new Error("live_quote_unavailable");
+          if (!Number.isFinite(entryPrice) || entryPrice <= 0 ||
+              !Number.isFinite(quantity) || quantity <= 0) {
+            throw new Error("invalid_position_amount");
+          }
 
-    // Compatibilidad con posiciones guardadas por versiones anteriores
-    // que utilizaron quantity/amount y openPrice/price.
-    const entryPrice = Number(
-      position.entryPrice ?? position.openPrice ?? position.price ?? position.avgPrice ?? 0
-    );
-    const quantity = Number(
-      position.qty ?? position.quantity ?? position.amount ?? position.size ?? 0
-    );
-    const side = String(position.side || position.direction || "BUY").toUpperCase();
-    const sign = ["SELL", "SHORT", "PUT", "BEAR"].includes(side) ? -1 : 1;
+          // P/L realizado: positivo suma al efectivo y negativo lo descuenta.
+          const realizedPnl = roundUSD((exit - entryPrice) * quantity * sign);
+          const releasedMargin = roundUSD(
+            Math.max(Number(position.marginReserved || 0), 0)
+          );
 
-    if (!Number.isFinite(entryPrice) || entryPrice <= 0 ||
-        !Number.isFinite(quantity) || quantity <= 0) {
-      throw new Error("invalid_position_amount");
+          const wallet = await getOrCreateWallet(userId, session);
+          const balanceBefore = roundUSD(Number(wallet.balanceOwn || 0));
+          const balanceAfter = roundUSD(
+            balanceBefore + releasedMargin + realizedPnl
+          );
+
+          const closedAt = new Date();
+          const closedFields = {
+            status: "CLOSED",
+            currentPrice: exit,
+            closePrice: exit,
+            qty: quantity,
+            pnl: realizedPnl,
+            profit: realizedPnl,
+            realizedPnl,
+            unrealizedPnl: 0,
+            marginReserved: 0,
+            closedAt,
+            updatedAt: closedAt,
+          };
+
+          // Actualización condicional: una posición solo puede acreditarse
+          // una vez, aunque lleguen dos solicitudes de cierre simultáneas.
+          const closeWrite = await Position.updateOne(
+            {
+              _id: position._id,
+              user: userId,
+              status: { $in: ["OPEN", "open", "Open"] },
+            },
+            { $set: closedFields },
+            { session }
+          );
+
+          const matched = closeWrite.matchedCount ?? closeWrite.n ?? 0;
+          if (matched !== 1) throw new Error("position_not_found");
+
+          const remainingOpenPositions = await Position.find({
+            user: userId,
+            status: { $in: ["OPEN", "open", "Open"] },
+          })
+            .session(session)
+            .select("marginReserved pnl")
+            .lean();
+
+          const remainingMargin = roundUSD(remainingOpenPositions.reduce(
+            (sum, item) => sum + (Number(item.marginReserved) || 0), 0
+          ));
+          const openPnl = roundUSD(remainingOpenPositions.reduce(
+            (sum, item) => sum + (Number(item.pnl) || 0), 0
+          ));
+
+          wallet.balanceOwn = balanceAfter;
+          wallet.marginUsed = remainingMargin;
+          wallet.pnl = openPnl;
+          wallet.equityReported = roundUSD(
+            balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
+          );
+          wallet.updatedAt = new Date();
+          await wallet.save({ session });
+
+          // Sincronizar el saldo que otras pantallas leen desde User.balance.
+          await User.updateOne(
+            { _id: userId },
+            { $set: { balance: balanceAfter } },
+            { session }
+          );
+
+          const displayedBalance = roundUSD(balanceAfter + openPnl);
+          const equity = roundUSD(
+            balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
+          );
+          const freeMargin = roundUSD(Math.max(balanceAfter + openPnl, 0));
+
+          return {
+            ok: true,
+            pnl: realizedPnl,
+            realizedPnl,
+            marginReleased: releasedMargin,
+            balanceBefore,
+            balanceAfter,
+            balance: displayedBalance,
+            balanceOwn: balanceAfter,
+            account: {
+              balance: displayedBalance,
+              balanceOwn: balanceAfter,
+              openPnl,
+              pnl: openPnl,
+              realizedPnl,
+              credit: Number(wallet.credit || 0),
+              equity,
+              marginUsed: remainingMargin,
+              freeMargin,
+              availableBalance: freeMargin,
+            },
+            position: { ...position.toObject(), ...closedFields },
+          };
+        }, {
+          readPreference: "primary",
+          readConcern: { level: "snapshot" },
+          writeConcern: { w: "majority" },
+        });
+
+        return result;
+      } catch (err) {
+        const unknownCommit = typeof err?.hasErrorLabel === "function" &&
+          err.hasErrorLabel("UnknownTransactionCommitResult");
+        const transientLabel = typeof err?.hasErrorLabel === "function" &&
+          err.hasErrorLabel("TransientTransactionError");
+        const writeConflict = Number(err?.code) === 112 ||
+          err?.codeName === "WriteConflict" ||
+          /write conflict during plan execution|writeconflict/i.test(String(err?.message || ""));
+        const retryable = !unknownCommit && (transientLabel || writeConflict);
+
+        if (!retryable || attempt === maxAttempts - 1) {
+          if (retryable) {
+            console.error("closeTrade: conflictos de escritura agotaron los reintentos:", err);
+            return { ok: false, error: "write_conflict_retry_exhausted", retryable: true };
+          }
+          return { ok: false, error: err?.message || "close_failed" };
+        }
+
+        if (session.inTransaction()) {
+          await session.abortTransaction().catch(() => {});
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+      }
     }
 
-    // Resultado realizado de la operación, redondeado a centavos.
-    const realizedPnl = roundUSD((exit - entryPrice) * quantity * sign);
-
-    const wallet = await getOrCreateWallet(userId, session);
-    const balanceBefore = roundUSD(Number(wallet.balanceOwn || 0));
-    const releasedMargin = roundUSD(Math.max(Number(position.marginReserved || 0), 0));
-
-    // Aplicar UNA sola vez el margen liberado y la ganancia/pérdida al saldo real.
-    const balanceAfter = roundUSD(balanceBefore + releasedMargin + realizedPnl);
-    wallet.balanceOwn = balanceAfter;
-
-    // Marcar la posición cerrada dentro de la misma transacción para impedir
-    // que un segundo intento vuelva a acreditar el resultado.
-    position.status = "CLOSED";
-    position.currentPrice = exit;
-    position.closePrice = exit;
-    position.qty = quantity;
-    position.pnl = realizedPnl;
-    position.profit = realizedPnl;
-    position.realizedPnl = realizedPnl;
-    position.unrealizedPnl = 0;
-    position.marginReserved = 0;
-    position.closedAt = new Date();
-    await position.save({ session });
-
-    // Recalcular únicamente las posiciones que siguen abiertas.
-    const remainingOpenPositions = await Position.find({
-      user: userId,
-      status: { $in: ["OPEN", "open", "Open"] },
-    }).session(session).select("marginReserved pnl currentPrice entryPrice qty side").lean();
-
-    const remainingMargin = roundUSD(remainingOpenPositions.reduce(
-      (sum, item) => sum + (Number(item.marginReserved) || 0), 0
-    ));
-    const openPnl = roundUSD(remainingOpenPositions.reduce(
-      (sum, item) => sum + (Number(item.pnl) || 0), 0
-    ));
-
-    wallet.marginUsed = remainingMargin;
-    wallet.pnl = openPnl;
-    wallet.equityReported = roundUSD(
-      balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
-    );
-    wallet.updatedAt = new Date();
-    await wallet.save({ session });
-
-    // Mantener sincronizado también el saldo del documento del usuario.
-    await User.updateOne(
-      { _id: userId },
-      { $set: { balance: balanceAfter } },
-      { session }
-    );
-
-    const displayedBalance = roundUSD(balanceAfter + openPnl);
-    const equity = roundUSD(
-      balanceAfter + remainingMargin + Number(wallet.credit || 0) + openPnl
-    );
-    const freeMargin = roundUSD(Math.max(balanceAfter + openPnl, 0));
-    const account = {
-      balance: displayedBalance,
-      balanceOwn: balanceAfter,
-      openPnl,
-      pnl: openPnl,
-      realizedPnl,
-      equity,
-      marginUsed: remainingMargin,
-      freeMargin,
-      availableBalance: freeMargin,
-    };
-
-    await session.commitTransaction();
-
-    return {
-      ok: true,
-      pnl: realizedPnl,
-      realizedPnl,
-      marginReleased: releasedMargin,
-      balanceBefore,
-      balance: displayedBalance,
-      balanceOwn: balanceAfter,
-      account,
-      position: position.toObject(),
-    };
+    return { ok: false, error: "write_conflict_retry_exhausted", retryable: true };
   } catch (err) {
-    await session.abortTransaction();
-    return { ok: false, error: err.message };
+    console.error("closeTrade error:", err);
+    return { ok: false, error: err?.message || "close_failed" };
   } finally {
     await session.endSession();
   }
@@ -413,12 +469,25 @@ export const updateLivePrice = async ({ symbol, price }) => {
         qty: p.qty,
       }));
 
-      p.currentPrice = live;
-      p.pnl = pnl;
-      p.unrealizedPnl = pnl;
+      const updateResult = await Position.updateOne(
+        {
+          _id: p._id,
+          status: { $in: ["OPEN", "open", "Open"] },
+        },
+        {
+          $set: {
+            currentPrice: live,
+            pnl,
+            unrealizedPnl: pnl,
+            updatedAt: new Date(),
+          },
+        }
+      );
 
-      await p.save();
-      userIds.add(String(p.user));
+      // Una cotización tardía no debe tocar una posición ya cerrada.
+      if ((updateResult.matchedCount ?? updateResult.n ?? 0) > 0) {
+        userIds.add(String(p.user));
+      }
     }
 
     for (const userId of userIds) {
