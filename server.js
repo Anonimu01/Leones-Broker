@@ -223,9 +223,9 @@ const io = new IOServer(httpServer, {
     credentials: true,
   },
   pingInterval: 25000,
-  pingTimeout: 60000,
-  connectTimeout: 45000,
-  upgradeTimeout: 30000,
+  pingTimeout: 90000,
+  connectTimeout: 60000,
+  upgradeTimeout: 45000,
   transports: ["websocket", "polling"],
 });
 
@@ -2878,7 +2878,7 @@ io.on("connection", (socket) => {
 
 try {
   if (isSimulatedTradingMode()) {
-    console.log("[SIMULATION] Modo simulado activo; Polygon no controla precios de trading.");
+    console.log("Motor interno de precios activo; la ejecución utiliza las cotizaciones de la plataforma.");
   } else if (!process.env.POLYGON_API_KEY) {
     console.warn("⚠️ POLYGON_API_KEY no definido — realtime limitado");
   } else {
@@ -3040,7 +3040,7 @@ app.use(express.static(staticPath));
       return res.status(409).json({
         ok: false,
         error: "live_quote_unavailable",
-        message: `No hay una cotización real disponible para ${symbol}. Verifica la conexión y el acceso de datos del proveedor.`,
+        message: `No hay un precio disponible para ${symbol}. Actualiza el mercado e inténtalo otra vez.`,
         symbol,
       });
     }
