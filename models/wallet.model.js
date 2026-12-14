@@ -22,8 +22,9 @@ const WalletSchema = new mongoose.Schema({
 
 // virtuals for convenience
 WalletSchema.virtual("freeMargin").get(function () {
-  // freeMargin = equity - marginUsed, where equity = balanceOwn + credit + pnl
-  const equity = (this.balanceOwn || 0) + (this.credit || 0) + (this.pnl || 0);
+  // El saldo propio ya excluye el margen reservado. Para calcular equity,
+  // se vuelve a incluir el margen; freeMargin lo resta una sola vez.
+  const equity = (this.balanceOwn || 0) + (this.marginUsed || 0) + (this.credit || 0) + (this.pnl || 0);
   return equity - (this.marginUsed || 0);
 });
 
