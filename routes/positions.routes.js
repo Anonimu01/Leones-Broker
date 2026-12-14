@@ -14,28 +14,23 @@ function normalizeQuoteSymbol(value = "") {
 }
 
 function getExecutableCloseQuote(symbol, side) {
+  const executable = Number(global.getExecutablePriceForSymbol?.(symbol, side, "close"));
+  if (Number.isFinite(executable) && executable > 0) return executable;
+
   const handler = global.priceHandler;
   const direct = handler?.getPrice?.(symbol);
+  const bid = Number(direct?.bid ?? direct?.raw?.b ?? direct?.raw?.bp);
+  const ask = Number(direct?.ask ?? direct?.raw?.a ?? direct?.raw?.ap);
+  const sideName = String(side || "").toUpperCase();
+  const sidePrice = sideName === "BUY" ? bid : sideName === "SELL" ? ask : null;
+  if (Number.isFinite(sidePrice) && sidePrice > 0) return sidePrice;
+
   const directPrice = Number(direct?.price ?? direct);
   if (Number.isFinite(directPrice) && directPrice > 0) return directPrice;
 
   const centralPrice = Number(global.getCurrentPriceForSymbol?.(symbol));
   if (Number.isFinite(centralPrice) && centralPrice > 0) return centralPrice;
 
-  const store = handler?.prices;
-  if (!store) return null;
-  const target = normalizeQuoteSymbol(symbol);
-  const entries = store instanceof Map ? Array.from(store.entries()) : Object.entries(store);
-  for (const [key, quote] of entries) {
-    const candidates = [key, quote?.symbol, quote?.ticker, quote?.raw?.symbol]
-      .filter(Boolean).map(normalizeQuoteSymbol);
-    if (!candidates.some((candidate) => candidate === target)) continue;
-    const executable = String(side || "").toUpperCase() === "BUY"
-      ? (quote?.bid ?? quote?.raw?.bid ?? quote?.raw?.bp)
-      : (quote?.ask ?? quote?.raw?.ask ?? quote?.raw?.ap);
-    const price = Number(executable) || Number(quote?.price) || Number(quote?.last) || Number(quote?.close);
-    if (Number.isFinite(price) && price > 0) return price;
-  }
   return null;
 }
 
@@ -54,7 +49,9 @@ function getFreshStoredPrice(position = {}) {
   const refreshedAfterOpen = Number.isFinite(createdAt) && Number.isFinite(updatedAt) &&
     createdAt > 0 && updatedAt > createdAt + 250;
 
-  return changedFromEntry || refreshedAfterOpen ? price : null;
+  const updatedAge = Date.now() - updatedAt;
+  const quoteIsRecent = Number.isFinite(updatedAge) && updatedAge >= 0 && updatedAge <= 120000;
+  return (changedFromEntry || refreshedAfterOpen) && quoteIsRecent ? price : null;
 }
 
 router.get("/", authMiddleware, async (req, res) => {
@@ -106,22 +103,41 @@ router.post("/close", authMiddleware, async (req, res) => {
     // Priorizar siempre el precio del proveedor del servidor. El precio enviado
     // por el navegador solo sirve como respaldo cuando el servidor no tiene esa
     // cotización cargada (por ejemplo, símbolos que no están suscritos en Polygon).
-    const serverQuote = getExecutableCloseQuote(position.symbol || symbol, position.side);
+    const positionSymbol = position.symbol || symbol;
+    const serverQuote = getExecutableCloseQuote(positionSymbol, position.side) ||
+      await global.resolveLivePrice?.(positionSymbol, {}, position.side, "close");
     const suppliedPrice = body.priceSource === "last-known" ? null : Number(price);
     const storedPrice = getFreshStoredPrice(position);
-    const closePrice = serverQuote ||
+    const closePrice = Number(serverQuote) > 0 ? Number(serverQuote) :
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : null) ||
       storedPrice;
 
-    const priceSource = serverQuote ? "server-live" :
+    const priceSource = Number(serverQuote) > 0 ? "server-live" :
       (Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? "client-live-fallback" : "position-last");
 
     if (!Number.isFinite(closePrice) || closePrice <= 0) {
       return res.status(409).json({
         ok: false,
         error: "live_quote_unavailable",
-        message: "No hay una cotización válida del mercado para cerrar esta posición."
+        message: "No hay una cotización real disponible para cerrar esta posición. Comprueba el acceso de datos Forex del proveedor."
       });
+    }
+
+    const entryPrice = Number(position.entryPrice || 0);
+    const cleanMarketSymbol = normalizeQuoteSymbol(positionSymbol);
+    const looksLikeForex = /^[A-Z]{6}$/.test(cleanMarketSymbol) &&
+      !/^(BTC|ETH|SOL|BNB|ADA|XRP|DOGE|LTC|BCH|AVAX|DOT|LINK)/.test(cleanMarketSymbol);
+    if (looksLikeForex && entryPrice > 0 && closePrice > 0) {
+      const ratio = Math.max(entryPrice, closePrice) / Math.min(entryPrice, closePrice);
+      if (ratio > 20) {
+        return res.status(409).json({
+          ok: false,
+          error: "position_price_mismatch",
+          message: "El precio de entrada guardado no coincide con el precio Forex real. Se bloqueó el cierre para evitar registrar una pérdida falsa. Esta posición necesita revisión antes de liquidarse.",
+          entryPrice,
+          marketPrice: closePrice,
+        });
+      }
     }
 
     const result = await closeTrade({ user: { _id: userId }, positionId: position._id, closePrice });
