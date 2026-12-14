@@ -224,6 +224,7 @@ export const openTrade = async ({ user, order }) => {
           currentPrice: entryPrice,
           marginReserved: margin,
           leverage,
+          priceMode: String(process.env.TRADING_PRICE_MODE || "simulated").toLowerCase() === "live" ? "live" : "simulated",
           pnl: 0,
           unrealizedPnl: 0,
           status: "OPEN",
