@@ -197,7 +197,7 @@ export const openTrade = async ({ user, order }) => {
       });
     }, 0));
 
-    const availableBalance = roundUSD(Number(wallet.balanceOwn || 0) + openPnl);
+    const availableBalance = roundUSD(Number(wallet.balanceOwn ?? wallet.balance ?? 0) + openPnl);
     if (notional > availableBalance) {
       const err = new Error("insufficient_balance");
       err.requiredAmount = notional;
@@ -205,7 +205,7 @@ export const openTrade = async ({ user, order }) => {
       throw err;
     }
 
-    wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn || 0) - margin);
+    wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn ?? wallet.balance ?? 0) - margin);
     wallet.marginUsed = roundUSD(Number(wallet.marginUsed || 0) + margin);
     wallet.pnl = openPnl;
     wallet.equityReported = roundUSD(wallet.balanceOwn + wallet.marginUsed + openPnl + Number(wallet.credit || 0));
@@ -310,7 +310,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
           );
 
           const wallet = await getOrCreateWallet(userId, session);
-          const balanceBefore = roundUSD(Number(wallet.balanceOwn || 0));
+          const balanceBefore = roundUSD(Number(wallet.balanceOwn ?? wallet.balance ?? 0));
           const balanceAfter = roundUSD(
             balanceBefore + releasedMargin + realizedPnl
           );
@@ -405,9 +405,11 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
             balanceAfter,
             balance: displayedBalance,
             balanceOwn: balanceAfter,
+            mainBalance: balanceAfter,
             account: {
               balance: displayedBalance,
               balanceOwn: balanceAfter,
+              mainBalance: balanceAfter,
               ...realizedSummary,
               openPnl,
               pnl: openPnl,
