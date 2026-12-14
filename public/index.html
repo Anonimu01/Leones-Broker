@@ -5042,7 +5042,6 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
     if (openChart) {
       openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
-      openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
     }
   }
 
@@ -6533,7 +6532,6 @@ async function loadPositions() {
         const initialChartMeta = { ...meta, tvSymbol: 'OANDA:AUDUSD' };
         await openTradingView(initialChartMeta, 'tv_chart_container', { displayOnly: true })
           .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(initialChartMeta, 'tv_chart_container_bottom', { displayOnly: true }).catch(() => {});
       }
 
       requestRealtimeForSymbol(meta);
@@ -7662,7 +7660,7 @@ function createFloatingTradesPanel() {
           <div>Entry: ${entry}</div>
           <div>Price: ${price}</div>
 
-          <button data-close="${p.symbol}" style="margin-top:4px;background:#222;color:#fff;border:none;padding:4px 6px;cursor:pointer;">
+          <button data-close="${p._id}" style="margin-top:4px;background:#222;color:#fff;border:none;padding:4px 6px;cursor:pointer;">
             ❌ Cerrar
           </button>
 
@@ -7676,7 +7674,7 @@ function createFloatingTradesPanel() {
 }
 
 
-  async function closeTrade(symbol) {
+  async function closeTrade(positionId) {
   try {
     const res = await fetch("/api/trade/close", {
       method: "POST",
@@ -7684,15 +7682,19 @@ function createFloatingTradesPanel() {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + (localStorage.getItem("token") || "")
       },
-      body: JSON.stringify({ symbol })
+      body: JSON.stringify({ positionId })
     });
 
     const data = await res.json();
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.message || data?.error || "No se pudo cerrar la posición");
+    }
 
+    await requestBackendRefresh();
     console.log("✅ CERRADO:", data);
-
   } catch (err) {
     console.error("❌ Error cerrando:", err);
+    setMessage(err?.message || "No se pudo cerrar la posición", "error");
   }
 }
   /* =========================
