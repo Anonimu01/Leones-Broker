@@ -1,6 +1,7 @@
 import Wallet from "../models/wallet.model.js";
 import User from "../models/user.model.js";
 import Position from "../models/position.model.js";
+import { summarizeClosedPositions } from "../utils/pnl-summary.js";
 
 /**
  * Helper: calcula pnl flotante sumando posiciones abiertas (usa currentPrice si existe)
@@ -36,9 +37,11 @@ export const getMyWallet = async (req, res) => {
       });
     }
 
-    // traer posiciones abiertas para calcular pnl si es necesario
+    // Separar el P/L flotante de las operaciones abiertas del resultado realizado.
     const positions = await Position.find({ user: userId, status: "OPEN" }).lean();
+    const allPositions = await Position.find({ user: userId }).lean();
     const unreal = computeUnrealizedFromPositions(positions);
+    const realizedSummary = summarizeClosedPositions(allPositions);
 
     const balanceOwn = Number(wallet.balanceOwn || 0);
     const marginUsed = Number(wallet.marginUsed || 0);
@@ -59,6 +62,7 @@ export const getMyWallet = async (req, res) => {
       freeMargin: Math.max(Math.round((balanceOwn + unreal) * 100) / 100, 0),
       availableBalance: Math.max(Math.round((balanceOwn + unreal) * 100) / 100, 0),
       marginLevel,
+      ...realizedSummary,
       positions // para que frontend muestre detalles
     });
   } catch (err) {
