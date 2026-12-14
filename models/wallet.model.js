@@ -12,6 +12,9 @@ const WalletSchema = new mongoose.Schema({
   // margen usado por posiciones abiertas
   marginUsed: { type: Number, default: 0 },
 
+  // Parte del margen que fue trasladada fuera del saldo principal.
+  marginMovedToReserve: { type: Number, default: 0 },
+
   // factor de apalancamiento (por ejemplo 10 -> 10x)
   leverageFactor: { type: Number, default: 1 },
 
