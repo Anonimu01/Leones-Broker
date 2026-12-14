@@ -100,7 +100,10 @@ router.post("/close", authMiddleware, async (req, res) => {
       return res.status(404).json({ ok: false, error: "position_not_found" });
     }
 
-    const price = getLivePriceSafe(position.symbol || body.symbol, position.side);
+    const suppliedPrice = Number(body.price ?? body.currentPrice);
+    const price = Number.isFinite(suppliedPrice) && suppliedPrice > 0
+      ? suppliedPrice
+      : (getLivePriceSafe(position.symbol || body.symbol, position.side) || Number(position.currentPrice));
     if (!Number.isFinite(price) || price <= 0) {
       return res.status(409).json({
         ok: false,
