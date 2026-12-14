@@ -2814,31 +2814,35 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("subscribe", ({ symbol, kind } = {}) => {
-    if (!symbol) return;
+  const subscribeForClient = (rawSymbol, kind = "trades") => {
+    if (!rawSymbol) return;
     try {
-      const cleanSymbol = normalizeSymbol(symbol);
+      const cleanSymbol = normalizeSymbol(rawSymbol);
+      if (!cleanSymbol) return;
       const polygonSymbol = toPolygonSymbol(cleanSymbol);
-      console.log("📡 SUBSCRIBE REQUEST:");
-      console.log("RAW:", symbol);
-      console.log("CLEAN:", cleanSymbol);
-      console.log("POLYGON:", polygonSymbol);
-      console.log("KIND:", kind || "trades");
+
       if (isSimulatedTradingMode()) {
         simulatedActiveSymbols.add(cleanSymbol);
         const quote = getSimulatedMarketQuote(cleanSymbol, false);
         if (quote) safeStorePrice(cleanSymbol, quote.price, quote);
-        console.log("[SIMULATION] Símbolo suscrito:", cleanSymbol);
       } else if (polygonSocket?.subscribe && polygonSymbol) {
-        polygonSocket.subscribe(polygonSymbol, kind || "trades");
-        console.log("✅ POLYGON SUBSCRIBED:", polygonSymbol);
-      } else {
-        console.warn("❌ polygonSocket.subscribe unavailable");
+        polygonSocket.subscribe(polygonSymbol, kind);
       }
+
       socket.join(cleanSymbol);
-    } catch (e) {
-      console.warn("subscribe error:", e);
+    } catch (error) {
+      console.warn("subscribe error:", error?.message || error);
     }
+  };
+
+  socket.on("subscribe", ({ symbol, kind } = {}) => subscribeForClient(symbol, kind || "trades"));
+  socket.on("subscribe_symbol", ({ symbol, tvSymbol } = {}) => subscribeForClient(tvSymbol || symbol, "trades"));
+  socket.on("subscribe_prices", ({ symbols } = {}) => {
+    for (const symbol of Array.isArray(symbols) ? symbols : []) subscribeForClient(symbol, "quotes");
+  });
+  socket.on("request_prices", ({ symbols } = {}) => {
+    for (const symbol of Array.isArray(symbols) ? symbols : []) subscribeForClient(symbol, "quotes");
+    try { socket.emit("prices_snapshot", getPriceStore() || {}); } catch {}
   });
 
   socket.on("unsubscribe", ({ symbol, kind } = {}) => {
