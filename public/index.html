@@ -5575,22 +5575,23 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   const matchingQuote = (state.quotes || []).find((quote) =>
     normalizeSymbol(quote?.symbol || quote?.ticker || '') === normalizedSymbol
   );
-  const visiblePrice = Number(
-    currentQuote(symbol)?.price ??
-    matchingQuote?.price ??
-    TR.symbolPrices?.[symbol]?.price ??
-    TR.symbolPrices?.[normalizedSymbol]?.price ??
-    position?.currentPrice ??
-    position?.raw?.currentPrice ??
-    0
-  );
+  const livePriceCandidates = [
+    currentQuote(symbol)?.price,
+    matchingQuote?.price,
+    TR.symbolPrices?.[symbol]?.price,
+    TR.symbolPrices?.[normalizedSymbol]?.price
+  ];
+  const livePrice = livePriceCandidates.map(Number).find(value => Number.isFinite(value) && value > 0);
+  const storedPrice = Number(position?.currentPrice ?? position?.raw?.currentPrice ?? 0);
+  const visiblePrice = livePrice ?? (Number.isFinite(storedPrice) && storedPrice > 0 ? storedPrice : null);
 
   const payload = {
     id: pid,
     positionId: pid,
     tradeId: pid,
     symbol,
-    ...(Number.isFinite(visiblePrice) && visiblePrice > 0 ? { price: visiblePrice } : {})
+    ...(visiblePrice ? { price: visiblePrice } : {}),
+    priceSource: livePrice ? "live" : "last-known"
   };
 
   console.log("🔴 CERRANDO OPERACIÓN:", payload);
