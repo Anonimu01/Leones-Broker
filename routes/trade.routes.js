@@ -76,8 +76,10 @@ function getFreshStoredPrice(position = {}) {
   const changedFromEntry = Number.isFinite(entry) && entry > 0 && Math.abs(price - entry) > 1e-10;
   const refreshedAfterOpen = Number.isFinite(createdAt) && Number.isFinite(updatedAt) &&
     createdAt > 0 && updatedAt > createdAt + 250;
+  const quoteAge = Date.now() - updatedAt;
+  const quoteIsRecent = Number.isFinite(quoteAge) && quoteAge >= 0 && quoteAge <= 120000;
 
-  return changedFromEntry || refreshedAfterOpen ? price : null;
+  return (changedFromEntry || refreshedAfterOpen) && quoteIsRecent ? price : null;
 }
 
 router.post("/open", authMiddleware, async (req, res) => {
