@@ -725,21 +725,27 @@ async function getUserDocFromBearer(req) {
   }
 }
 
-async function getWalletDocForUser(userId) {
-  let wallet = await Wallet.findOne({ user: userId }).catch(() => null);
+async function getWalletDocForUser(userId, session = null) {
+  let query = Wallet.findOne({ user: userId });
+  if (session) query = query.session(session);
+  let wallet = await query.catch(() => null);
 
   if (!wallet) {
-    wallet = await Wallet.create({
+    let userQuery = User.findById(userId);
+    if (session) userQuery = userQuery.session(session);
+    const userDoc = await userQuery.catch(() => null);
+    wallet = new Wallet({
       user: userId,
-      balanceOwn: 0,
-      balance: 0,
-      credit: 0,
+      balanceOwn: Number(userDoc?.balance ?? 0) || 0,
+      balance: Number(userDoc?.balance ?? 0) || 0,
+      credit: Number(userDoc?.credit ?? 0) || 0,
       marginUsed: 0,
-      leverageFactor: 1,
-      equity: 0,
-      freeMargin: 0,
+      leverageFactor: Number(userDoc?.leverage ?? 1) || 1,
+      equity: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
+      freeMargin: Number(userDoc?.balance ?? 0) + Number(userDoc?.credit ?? 0),
       marginLevel: 0,
     });
+    await wallet.save(session ? { session } : {});
   }
 
   return wallet;
@@ -750,8 +756,9 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   const credit = Number(wallet?.credit ?? 0) || 0;
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
-  // El margen reservado ya pertenece al balance; no se suma al patrimonio.
-  const equity = balanceOwn + pnl + credit;
+  // El saldo principal ya descuenta el margen reservado; el margen sigue
+  // formando parte del patrimonio y se libera al cerrar la posición.
+  const equity = balanceOwn + marginUsed + pnl + credit;
   const freeMargin = Math.max(equity - marginUsed, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
@@ -1052,20 +1059,24 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const wallet = await getWalletDocForUser(user._id);
   const balanceBefore = Number(wallet.balanceOwn ?? wallet.balance ?? user.balance ?? 0) || 0;
   const reservedMargin = Number(position.marginReserved ?? 0) || 0;
+  const reservedOwn = Number(position.marginReservedOwn ?? 0) || 0;
+  const reservedCredit = Number(position.marginReservedCredit ?? 0) || 0;
   const marginUsedBefore = Number(wallet.marginUsed ?? 0) || 0;
-  const credit = Number(wallet.credit ?? 0) || 0;
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
-  // El margen reservado no se vuelve a acreditar como efectivo al cerrar.
-  wallet.balanceOwn = balanceBefore + realizedPnl;
+  // Solo se devuelve el margen que esta posición realmente descontó.
+  // Las posiciones antiguas sin estos campos no reciben un crédito duplicado.
+  wallet.balanceOwn = balanceBefore + reservedOwn + realizedPnl;
+  wallet.credit = Number(wallet.credit ?? 0) + reservedCredit;
   wallet.balance = wallet.balanceOwn;
-  wallet.equity = wallet.balanceOwn + credit;
+  wallet.equity = wallet.balanceOwn + wallet.marginUsed + wallet.credit;
   wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
   wallet.marginLevel = wallet.marginUsed > 0 ? (wallet.equity / wallet.marginUsed) * 100 : 0;
   wallet.updatedAt = new Date();
   await wallet.save();
 
   user.balance = wallet.balanceOwn;
+  user.credit = wallet.credit;
   await user.save();
 
   position.status = "CLOSED";
@@ -1080,12 +1091,12 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const tx = await recordTransaction({
     user,
     type: "trade_close",
-    amount: realizedPnl,
+    amount: reservedOwn + realizedPnl,
     status: "completed",
     note: `${side} ${symbol}`,
     balanceBefore,
     balanceAfter: wallet.balanceOwn,
-    meta: { positionId: String(position._id), symbol, side, qty, entryPrice, closePrice: closePx, marginReleased: reservedMargin, realizedPnl },
+    meta: { positionId: String(position._id), symbol, side, qty, entryPrice, closePrice: closePx, marginReleased: reservedMargin, marginReleasedToBalance: reservedOwn, marginReleasedToCredit: reservedCredit, realizedPnl },
     source,
   });
 
@@ -2029,8 +2040,9 @@ app.get("/api/admin/transactions", requireAdmin, async (req, res) => {
   }
 });
 
-app.post("/api/trade/open", async (req, res) => {  
+app.post("/api/trade/open", async (req, res) => {
   let lockKey = null;
+  let session = null;
 
   try {
     const user = await getUserDocFromBearer(req);
@@ -2040,7 +2052,6 @@ app.post("/api/trade/open", async (req, res) => {
 
     const body = req.body || {};
     const symbol = String(body.symbol || "").trim().toUpperCase();
-
     if (!symbol) {
       return res.status(400).json({
         ok: false,
@@ -2051,12 +2062,10 @@ app.post("/api/trade/open", async (req, res) => {
 
     const side = normalizeSide(body.side ?? body.direction);
     let qty = normalizeQty(body);
-
     if (!side || !qty) {
       return res.status(400).json({ ok: false, error: "invalid_params", message: "BUY/SELL y una cantidad válida son obligatorios." });
     }
 
-    // Evita que un doble clic abra dos posiciones iguales; libera ambos bloqueos al terminar.
     const candidateLockKey = makeOpenLockKey(user._id, symbol, side, qty);
     if (!withOpenLock(candidateLockKey)) {
       return res.status(409).json({ ok: false, error: "duplicate_order", message: "La orden ya se está procesando." });
@@ -2068,158 +2077,173 @@ app.post("/api/trade/open", async (req, res) => {
       return res.status(409).json({ ok: false, error: "duplicate_order", message: "La orden ya se está procesando." });
     }
 
-    const wallet = await getWalletDocForUser(user._id);
+    let openedPosition = null;
+    let balanceBefore = 0;
+    let balanceAfter = 0;
+    let marginFromBalance = 0;
+    let marginFromCredit = 0;
+    let requiredMargin = 0;
+    let executedPrice = 0;
+    let executedQty = 0;
+    let leverageUsed = 1;
 
-    const balanceOwn =
-      Number(wallet.balanceOwn ?? wallet.balance ?? user.balance ?? 0) || 0;
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const wallet = await getWalletDocForUser(user._id, session);
+      const balanceOwn = Number(wallet.balanceOwn ?? wallet.balance ?? user.balance ?? 0) || 0;
+      const credit = Number(wallet.credit ?? 0) || 0;
+      const marginUsed = Number(wallet.marginUsed ?? 0) || 0;
 
-    const credit = Number(wallet.credit ?? 0) || 0;
-    const marginUsed = Number(wallet.marginUsed ?? 0) || 0;
+      const rawLeverage = Number(wallet.leverageFactor ?? user.leverage);
+      const leverage = Number.isFinite(rawLeverage) && rawLeverage > 0 ? rawLeverage : 1;
 
-    const rawLeverage = Number(wallet.leverageFactor ?? user.leverage);
-    const leverage =
-      Number.isFinite(rawLeverage) && rawLeverage > 0 ? rawLeverage : 10;
+      let price = Number(body.price) || Number(body.entryPrice) || getSimulatedPrice(symbol);
+      if (!Number.isFinite(price) || price <= 0) price = getSimulatedPrice(symbol);
 
-    // =========================
-    // PRICE
-    // =========================
-    let price =
-      Number(body.price) ||
-      Number(body.entryPrice) ||
-      getSimulatedPrice(symbol);
+      const equity = balanceOwn + marginUsed + credit;
+      const freeMargin = Math.max(equity - marginUsed, 0);
 
-    if (!Number.isFinite(price) || price <= 0) {
-      price = getSimulatedPrice(symbol);
-    }
+      const riskPerTrade = equity * 0.05;
+      const marginPerUnit = price / leverage;
+      let maxQty = marginPerUnit > 0 ? riskPerTrade / marginPerUnit : 0.01;
+      maxQty = Math.max(maxQty, 0.01);
 
-    // =========================
-    // ACCOUNT + MARGIN
-    // =========================
-    const equity = balanceOwn + credit;
-    const freeMargin = Math.max(equity - marginUsed, 0);
+      if (qty > maxQty) qty = Number(maxQty.toFixed(8));
+      else qty = Number(qty.toFixed(8));
 
-    // =========================
-    // AUTO LOT SYSTEM
-    // =========================
-    const riskPerTrade = equity * 0.05;
-    const marginPerUnit = price / leverage;
+      if (!Number.isFinite(qty) || qty <= 0) {
+        const error = new Error("El monto es demasiado pequeño para abrir esta operación.");
+        error.status = 400;
+        error.code = "quantity_below_precision";
+        throw error;
+      }
 
-    let maxQty = marginPerUnit > 0 ? riskPerTrade / marginPerUnit : 0.01;
-    maxQty = Math.max(maxQty, 0.01);
+      const notional = qty * price;
+      requiredMargin = notional / leverage;
+      const buyingPower = freeMargin * leverage;
 
-    // qty ya llega expresada en unidades del activo. No convertirla a
-    // lotes fijos (0.01 / 0.1 / 1), porque eso cambia el dinero solicitado.
-    // Se conserva el límite de riesgo existente, con precisión suficiente
-    // para activos de precio alto y cantidades fraccionarias.
-    if (qty > maxQty) {
-      qty = Number(maxQty.toFixed(8));
-    } else {
-      qty = Number(qty.toFixed(8));
-    }
+      if (requiredMargin > freeMargin) {
+        const error = new Error("No tienes margen suficiente para abrir esta operación");
+        error.status = 400;
+        error.code = "insufficient_margin";
+        throw error;
+      }
 
-    if (!Number.isFinite(qty) || qty <= 0) {
-      return res.status(400).json({
-        ok: false,
-        error: "quantity_below_precision",
-        message: "El monto es demasiado pequeño para abrir esta operación."
-      });
-    }
+      if (notional > buyingPower) {
+        const error = new Error("El apalancamiento no es suficiente para esta operación");
+        error.status = 400;
+        error.code = "insufficient_leverage";
+        throw error;
+      }
 
-    // =========================
-    // RISK CALCULATION
-    // =========================
-    const notional = qty * price;
-    const requiredMargin = notional / leverage;
-    const buyingPower = freeMargin * leverage;
+      // El margen se descuenta del saldo propio primero. Si no alcanza,
+      // la parte restante se reserva del crédito disponible.
+      marginFromBalance = Math.min(requiredMargin, Math.max(balanceOwn, 0));
+      marginFromCredit = Math.max(requiredMargin - marginFromBalance, 0);
+      if (marginFromCredit > credit + 1e-8) {
+        const error = new Error("No tienes saldo principal o crédito suficiente para reservar el margen.");
+        error.status = 400;
+        error.code = "insufficient_balance";
+        throw error;
+      }
 
-    // =========================
-    // 🔒 VALIDACIÓN REAL (CRÍTICA)
-    // =========================
+      balanceBefore = balanceOwn;
+      wallet.balanceOwn = Number((balanceOwn - marginFromBalance).toFixed(8));
+      wallet.balance = wallet.balanceOwn;
+      wallet.credit = Number((credit - marginFromCredit).toFixed(8));
+      wallet.marginUsed = marginUsed + requiredMargin;
+      wallet.equity = wallet.balanceOwn + wallet.marginUsed + wallet.credit;
+      wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
+      wallet.marginLevel = wallet.marginUsed > 0 ? (wallet.equity / wallet.marginUsed) * 100 : 0;
+      wallet.updatedAt = new Date();
+      await wallet.save({ session });
 
-    // 1. NO hay margen libre suficiente
-    if (requiredMargin > freeMargin) {
-      return res.status(400).json({
-        ok: false,
-        error: "insufficient_margin",
-        message: "No tienes margen suficiente para abrir esta operación",
-        requiredMargin,
-        freeMargin,
-      });
-    }
+      user.balance = wallet.balanceOwn;
+      user.credit = wallet.credit;
+      await user.save({ session });
 
-    // 2. Apalancamiento no alcanza
-    if (notional > buyingPower) {
-      return res.status(400).json({
-        ok: false,
-        error: "insufficient_leverage",
-        message: "El apalancamiento no es suficiente para esta operación",
-        buyingPower,
-        notional,
-      });
-    }
+      const created = await Position.create([{
+        user: user._id,
+        symbol,
+        side,
+        qty,
+        entryPrice: price,
+        currentPrice: price,
+        marginReserved: requiredMargin,
+        marginReservedOwn: marginFromBalance,
+        marginReservedCredit: marginFromCredit,
+        leverage,
+        status: "OPEN",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }], { session });
 
-    // =========================
-    // WALLET UPDATE
-    // =========================
-    wallet.marginUsed = marginUsed + requiredMargin;
+      openedPosition = created[0];
+      balanceAfter = wallet.balanceOwn;
+      executedPrice = price;
+      executedQty = qty;
+      leverageUsed = leverage;
+    });
 
-    wallet.balanceOwn = balanceOwn;
-    wallet.balance = wallet.balanceOwn;
+    await session.endSession();
+    session = null;
 
-    wallet.equity = equity;
-    wallet.freeMargin = Math.max(equity - wallet.marginUsed, 0);
-
-    await wallet.save();
-
-    // =========================
-    // POSITION
-    // =========================
-    const position = await Position.create({
-      user: user._id,
-      symbol,
-      side,
-      qty,
-      entryPrice: price,
-      currentPrice: price,
-      marginReserved: requiredMargin,
-      leverage,
-      status: "OPEN",
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    const tx = await recordTransaction({
+      user,
+      type: "trade_open",
+      amount: -marginFromBalance,
+      status: "completed",
+      note: `Margen reservado ${side} ${symbol}`,
+      balanceBefore,
+      balanceAfter,
+      meta: {
+        positionId: String(openedPosition?._id || ""),
+        symbol,
+        side,
+        qty: executedQty,
+        price: executedPrice,
+        leverage: leverageUsed,
+        marginReserved: requiredMargin,
+        marginReservedOwn: marginFromBalance,
+        marginReservedCredit: marginFromCredit,
+      },
+      source: "api/trade/open",
     });
 
     const account = await safeBuildAccountForUser(user);
-    const annotatedPosition = annotatePosition(position.toObject());
-
-    emitStateUpdates(user._id, account, [annotatedPosition], null);
+    const annotatedPosition = annotatePosition(openedPosition.toObject());
+    emitStateUpdates(user._id, account, [annotatedPosition], tx);
     scheduleLivePnLSync(symbol);
 
     return res.json({
       ok: true,
       msg: "OPENED",
-      position,
+      position: openedPosition,
       autoLot: true,
       wallet: account.wallet,
       account: account.account,
+      transaction: tx,
     });
 
   } catch (err) {
+    if (session) {
+      try { if (session.inTransaction()) await session.abortTransaction(); } catch {}
+      try { await session.endSession(); } catch {}
+    }
     console.error("/api/trade/open error:", err);
-
-    return res.status(500).json({
+    const status = Number(err?.status) || 500;
+    return res.status(status).json({
       ok: false,
-      error: "server_error",
+      error: err?.code || "server_error",
       message: err?.message || "Error interno",
     });
-
   } finally {
     if (lockKey) {
       releaseOpenLock(lockKey);
       releaseActiveOrder(lockKey);
     }
   }
-});   
-/* ======================================================
+});/* ======================================================
    ROUTES MODULARES
    ====================================================== */
 /* ======================================================
