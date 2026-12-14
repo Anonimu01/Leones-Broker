@@ -729,16 +729,16 @@ async function getWalletDocForUser(userId) {
   let wallet = await Wallet.findOne({ user: userId }).catch(() => null);
 
   if (!wallet) {
+    const userDoc = await User.findById(userId).catch(() => null);
+    const initialBalance = Number(userDoc?.balance ?? 0) || 0;
     wallet = await Wallet.create({
       user: userId,
-      balanceOwn: 0,
-      balance: 0,
-      credit: 0,
+      balanceOwn: initialBalance,
+      credit: Number(userDoc?.credit ?? 0) || 0,
       marginUsed: 0,
-      leverageFactor: 1,
-      equity: 0,
-      freeMargin: 0,
-      marginLevel: 0,
+      leverageFactor: Number(userDoc?.leverageFactor ?? 1) || 1,
+      pnl: 0,
+      equityReported: initialBalance,
     });
   }
 
@@ -751,11 +751,12 @@ function normalizeWalletSnapshot(wallet, openPnl = 0) {
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
   // El margen reservado ya pertenece al balance; no se suma al patrimonio.
-  const equity = balanceOwn + pnl + credit;
-  const freeMargin = Math.max(equity - marginUsed, 0);
+  const equity = balanceOwn + marginUsed + pnl + credit;
+  const displayedBalance = balanceOwn + pnl;
+  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
-    balance: balanceOwn,
+    balance: displayedBalance,
     balanceOwn,
     credit,
     equity,
@@ -869,7 +870,7 @@ async function buildAccountForUser(userDoc) {
 
     email: userDoc.email || "",
 
-      balance,
+      balance: normalizedWallet.balance,
       balanceOwn: balance,
       availableBalance: normalizedWallet.availableBalance,
       equity: normalizedWallet.equity,
@@ -1057,7 +1058,7 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
   // El margen reservado no se vuelve a acreditar como efectivo al cerrar.
-  wallet.balanceOwn = balanceBefore + realizedPnl;
+  wallet.balanceOwn = balanceBefore + reservedMargin + realizedPnl;
   wallet.balance = wallet.balanceOwn;
   wallet.equity = wallet.balanceOwn + credit;
   wallet.freeMargin = Math.max(wallet.equity - wallet.marginUsed, 0);
@@ -1073,6 +1074,7 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   position.closePrice = closePx;
   position.realizedPnl = realizedPnl;
   position.pnl = realizedPnl;
+  position.marginReserved = 0;
   position.closedAt = new Date();
   position.updatedAt = new Date();
   await positionDoc.save();
@@ -2096,7 +2098,7 @@ app.post("/api/trade/open", async (req, res) => {
     // ACCOUNT + MARGIN
     // =========================
     const equity = balanceOwn + credit;
-    const freeMargin = Math.max(equity - marginUsed, 0);
+    const freeMargin = Math.max(balanceOwn + credit, 0);
 
     // =========================
     // AUTO LOT SYSTEM
@@ -2159,36 +2161,79 @@ app.post("/api/trade/open", async (req, res) => {
     }
 
     // =========================
-    // WALLET UPDATE
+    // WALLET + POSITION (ATÓMICO)
     // =========================
-    wallet.marginUsed = marginUsed + requiredMargin;
+    // La reserva de margen y la creación de la posición se confirman juntas.
+    // Si MongoDB no soporta transacciones, la operación falla sin descontar saldo.
+    const session = await mongoose.startSession();
+    let position = null;
+    let committedUser = null;
 
-    wallet.balanceOwn = balanceOwn;
-    wallet.balance = wallet.balanceOwn;
+    try {
+      await session.withTransaction(async () => {
+        const txUser = await User.findById(user._id).session(session);
+        if (!txUser) throw new Error("user_not_found");
 
-    wallet.equity = equity;
-    wallet.freeMargin = Math.max(equity - wallet.marginUsed, 0);
+        let txWallet = await Wallet.findOne({ user: txUser._id }).session(session);
+        if (!txWallet) {
+          txWallet = new Wallet({
+            user: txUser._id,
+            balanceOwn: Number(txUser.balance ?? 0) || 0,
+            credit: Number(txUser.credit ?? 0) || 0,
+            marginUsed: 0,
+            leverageFactor: Number(txUser.leverageFactor ?? 1) || 1,
+            pnl: 0,
+            equityReported: Number(txUser.balance ?? 0) || 0,
+          });
+        }
 
-    await wallet.save();
+        const cashBefore = Number(txWallet.balanceOwn ?? txWallet.balance ?? txUser.balance ?? 0) || 0;
+        const creditNow = Number(txWallet.credit ?? 0) || 0;
+        const marginBefore = Number(txWallet.marginUsed ?? 0) || 0;
+        const freeBefore = Math.max(cashBefore + creditNow, 0);
 
-    // =========================
-    // POSITION
-    // =========================
-    const position = await Position.create({
-      user: user._id,
-      symbol,
-      side,
-      qty,
-      entryPrice: price,
-      currentPrice: price,
-      marginReserved: requiredMargin,
-      leverage,
-      status: "OPEN",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+        if (requiredMargin > freeBefore || cashBefore < requiredMargin) {
+          const error = new Error("insufficient_balance");
+          error.code = "insufficient_balance";
+          error.balanceOwn = cashBefore;
+          throw error;
+        }
 
-    const account = await safeBuildAccountForUser(user);
+        txWallet.balanceOwn = Math.round((cashBefore - requiredMargin) * 100) / 100;
+        txWallet.marginUsed = Math.round((marginBefore + requiredMargin) * 100) / 100;
+        txWallet.equityReported = txWallet.balanceOwn + txWallet.marginUsed + creditNow;
+        txWallet.updatedAt = new Date();
+        await txWallet.save({ session });
+
+        txUser.balance = txWallet.balanceOwn;
+        await txUser.save({ session });
+
+        const created = await Position.create([{
+          user: txUser._id,
+          symbol,
+          side,
+          qty,
+          entryPrice: price,
+          currentPrice: price,
+          marginReserved: requiredMargin,
+          leverage,
+          status: "OPEN",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }], { session });
+
+        position = created[0];
+        committedUser = txUser;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!position || !committedUser) {
+      throw new Error("trade_transaction_not_committed");
+    }
+
+    const account = await safeBuildAccountForUser(committedUser);
     const annotatedPosition = annotatePosition(position.toObject());
 
     emitStateUpdates(user._id, account, [annotatedPosition], null);
@@ -2204,8 +2249,17 @@ app.post("/api/trade/open", async (req, res) => {
     });
 
   } catch (err) {
-    console.error("/api/trade/open error:", err);
+    if (err?.code === "insufficient_balance" || err?.message === "insufficient_balance") {
+      return res.status(400).json({
+        ok: false,
+        error: "insufficient_balance",
+        message: "El saldo disponible no cubre el margen requerido.",
+        requiredMargin,
+        balanceOwn: err?.balanceOwn,
+      });
+    }
 
+    console.error("/api/trade/open error:", err);
     return res.status(500).json({
       ok: false,
       error: "server_error",

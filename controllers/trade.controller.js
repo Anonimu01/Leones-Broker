@@ -14,7 +14,7 @@ function normalizePrice(value) {
 // El saldo de la cuenta se contabiliza en dólares enteros.
 function roundUSD(value) {
   const n = Number(value) || 0;
-  return Math.sign(n) * Math.round(Math.abs(n));
+  return Math.round(n * 100) / 100;
 }
 
 // =======================
@@ -102,12 +102,11 @@ async function getOrCreateWallet(userId, session) {
 
     wallet = new Wallet({
       user: userId,
-      balanceOwn: Number(userDoc?.balance || 1000),
-      balance: Number(userDoc?.balance || 1000),
-      credit: Number(userDoc?.credit || 0),
+      balanceOwn: Number(userDoc?.balance ?? 0),
+      credit: Number(userDoc?.credit ?? 0),
       marginUsed: 0,
-      equity: Number(userDoc?.balance || 1000),
-      freeMargin: Number(userDoc?.balance || 1000),
+      pnl: 0,
+      equity: Number(userDoc?.balance ?? 0),
     });
 
     await wallet.save({ session });
@@ -137,8 +136,9 @@ async function recalc(userId, session) {
   }
 
   wallet.marginUsed = margin;
-  wallet.equity = wallet.balanceOwn + pnl + wallet.credit;
-  wallet.freeMargin = wallet.equity - margin;
+  wallet.pnl = pnl;
+  wallet.equity = wallet.balanceOwn + margin + pnl + wallet.credit;
+  wallet.freeMargin = wallet.balanceOwn + pnl + wallet.credit;
 
   await wallet.save({ session });
 }
@@ -191,9 +191,11 @@ export const openTrade = async ({ user, order }) => {
     const wallet = await getOrCreateWallet(userId, session);
 
     const leverage = 1;
-    const margin = Math.max(1, roundUSD((quantity * entryPrice) / leverage));
+    const margin = Math.max(0.01, roundUSD((quantity * entryPrice) / leverage));
+    if (Number(wallet.balanceOwn || 0) < margin) throw new Error("insufficient_balance");
 
-    wallet.marginUsed += margin;
+    wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn || 0) - margin);
+    wallet.marginUsed = roundUSD(Number(wallet.marginUsed || 0) + margin);
 
     await wallet.save({ session });
 
@@ -242,7 +244,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
     const position = await Position.findById(positionId).session(session);
     const ownerId = position?.user?._id || position?.user;
-    if (!position || String(ownerId) !== String(userId)) throw new Error("position_not_found");
+    if (!position || String(ownerId) !== String(userId) || position.status !== "OPEN") throw new Error("position_not_found");
 
     const exit = normalizePrice(closePrice);
     if (!exit) {
@@ -258,14 +260,17 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
 
     const wallet = await getOrCreateWallet(userId, session);
 
-    wallet.balanceOwn += pnl;
-    wallet.balance = wallet.balanceOwn;
+    const releasedMargin = roundUSD(Number(position.marginReserved || 0));
+    wallet.balanceOwn = roundUSD(Number(wallet.balanceOwn || 0) + releasedMargin + pnl);
 
     await wallet.save({ session });
 
     position.status = "CLOSED";
     position.closePrice = exit;
     position.pnl = pnl;
+    position.realizedPnl = pnl;
+    position.closedAt = new Date();
+    position.marginReserved = 0;
 
     await position.save({ session });
 
@@ -274,7 +279,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     await session.commitTransaction();
     session.endSession();
 
-    return { ok: true, pnl, balance: wallet.balanceOwn };
+    return { ok: true, pnl, marginReleased: releasedMargin, balance: wallet.balanceOwn };
 
   } catch (err) {
     await session.abortTransaction();
@@ -311,6 +316,7 @@ export const updateLivePrice = async ({ symbol, price }) => {
       p.pnl = pnl;
 
       await p.save();
+      await recalc(p.user);
     }
   } catch (e) {
     console.error("updateLivePrice error:", e);
