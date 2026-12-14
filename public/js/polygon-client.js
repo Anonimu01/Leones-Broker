@@ -319,13 +319,19 @@
 
   // orderbook / display helpers
   window.updateOrderBook = window.updateOrderBook || function(ob){
-    try{
-      const bids = document.getElementById('ob-bids'); const asks = document.getElementById('ob-asks');
-      if(!bids || !asks) return;
-      const p = Number(ob && ob.mid) || Number(window.symbolPrices[Object.keys(window.symbolPrices||{})[0]]?.price) || 0;
-      bids.innerHTML = Array.from({length:6}).map((_,i)=>`${(p - (i+1)*(p*0.001||0.001)).toFixed(6)} • ${Math.floor(Math.random()*10)}`).join('<br/>');
-      asks.innerHTML = Array.from({length:6}).map((_,i)=>`${(p + (i+1)*(p*0.001||0.001)).toFixed(6)} • ${Math.floor(Math.random()*10)}`).join('<br/>');
-    }catch(e){}
+    try {
+      const bids = document.getElementById('ob-bids');
+      const asks = document.getElementById('ob-asks');
+      if (!bids || !asks) return;
+      const validBids = Array.isArray(ob?.bids) ? ob.bids : [];
+      const validAsks = Array.isArray(ob?.asks) ? ob.asks : [];
+      bids.textContent = validBids.length
+        ? validBids.map(x => String(x.price ?? x[0] ?? '--') + ' • ' + String(x.size ?? x.quantity ?? x[1] ?? '--')).join('\\n')
+        : 'Sin datos reales de compra';
+      asks.textContent = validAsks.length
+        ? validAsks.map(x => String(x.price ?? x[0] ?? '--') + ' • ' + String(x.size ?? x.quantity ?? x[1] ?? '--')).join('\\n')
+        : 'Sin datos reales de venta';
+    } catch (e) {}
   };
 
   window.updateDisplayedPrice = window.updateDisplayedPrice || function(price){
@@ -346,28 +352,8 @@
     // populate any existing symbolPrices into DOM
     try{ Object.keys(window.symbolPrices||{}).forEach(k=> updateSmallPriceLabels(k, window.symbolPrices[k])); }catch(e){}
 
-    // demo fallback if no socket connected — keep light
-    if(!socket){
-      log('No socket: starting light demo updater (non intrusive)');
-      setInterval(()=> {
-        try{
-          (window.ALL_SYMBOLS || []).forEach(s=>{
-            const key = s.symbol;
-            const old = Number(window.symbolPrices[key]?.price) || (Math.random()*100);
-            const change = (Math.random()-0.5) * Math.max(0.0001, Math.abs(old)*0.002);
-            const next = Math.max(0.00001, old + change);
-            window.symbolPrices[key] = { price: next, ts: Date.now(), market: s.market || 'Unknown' };
-            updateSmallPriceLabels(key, { price: next, ts: Date.now() });
-            // update chart if matches
-            const curEl = document.getElementById('tradingSymbol');
-            const cur = curEl && curEl.innerText ? curEl.innerText.replace('/','') : null;
-            if(chartOk && cur && (key === cur || key.endsWith(cur))){
-              setChartPointForSymbol(key, { price: next, ts: Date.now() });
-            }
-          });
-        }catch(e){}
-      }, 1200);
-    }
+    // Sin feed conectado no se inventan ticks ni precios de mercado.
+    if (!socket) warn('No hay conexión de mercado: los precios y el gráfico esperan cotizaciones reales.');
 
     log('polygon-client boot complete');
   })();
