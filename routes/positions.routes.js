@@ -38,11 +38,19 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    // 🔥 SI NO VIENE PRECIO → LO INVENTAMOS (PARA QUE NO FALLE)
-    let closePrice = Number(price);
+    const position = await Position.findOne({ _id: positionId, user: req.user._id });
+    if (!position) {
+      return res.status(404).json({ ok: false, error: "position_not_found" });
+    }
 
-    if (!closePrice || closePrice <= 0) {
-      closePrice = 100 + Math.random() * 10;
+    // Este endpoint no debe inventar precios para liquidar operaciones.
+    const closePrice = Number(price);
+    if (!Number.isFinite(closePrice) || closePrice <= 0) {
+      return res.status(409).json({
+        ok: false,
+        error: "live_quote_unavailable",
+        message: "No hay una cotización válida del mercado para cerrar esta posición."
+      });
     }
 
     const result = await closeTrade({
