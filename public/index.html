@@ -6545,7 +6545,7 @@ async function loadPositions() {
       renderBottomPanels();
 
       if (!state.lastChartSymbol) {
-        const initialChartMeta = { ...meta, tvSymbol: 'OANDA:AUDUSD' };
+        const initialChartMeta = meta;
         await openTradingView(initialChartMeta, 'tv_chart_container', { displayOnly: true })
           .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
         await openTradingView(initialChartMeta, 'tv_chart_container_bottom', { displayOnly: true }).catch(() => {});
