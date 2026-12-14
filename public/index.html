@@ -5450,25 +5450,10 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         .forEach(evt => socket.on(evt, () => loadPositions().catch(() => {})));
 
       ['order_filled', 'order_opened', 'order_closed', 'trade_opened', 'trade_closed']
-        .forEach(evt => socket.on(evt, (payload) => {
-          const pnlRaw =
-            payload?.realizedPnl ??
-            payload?.pnl ??
-            payload?.profitLoss ??
-            payload?.data?.realizedPnl ??
-            payload?.data?.pnl ??
-            payload?.data?.profitLoss ??
-            null;
-
-          const pnl = Number(pnlRaw);
-          if (isFinite(pnl) && pnl !== 0) {
-            const current = Number(ACCOUNT.balance);
-            if (isFinite(current)) {
-              ACCOUNT.balance = current + pnl;
-              syncAccountView({ ...(state.account || {}), balance: ACCOUNT.balance, equity: ACCOUNT.equity });
-            }
-          }
-
+        .forEach(evt => socket.on(evt, () => {
+          // El backend es la única fuente del saldo: incluye el P/L flotante
+          // mientras la posición está abierta y el P/L realizado al cerrarla.
+          // No sumar el P/L del evento aquí para evitar contabilizarlo dos veces.
           requestBackendRefresh().catch(() => {});
         }));
     } catch (e) {
