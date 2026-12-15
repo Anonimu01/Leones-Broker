@@ -280,7 +280,7 @@ function releaseActiveOrder(key) {
 }
 
 function isInternalMarketMode() {
-  return String(process.env.TRADING_PRICE_MODE || "internal").trim().toLowerCase() !== "live";
+  return String(process.env.TRADING_PRICE_MODE || "internal").trim().toLowerCase() !== "disabled";
 }
 
 function getInternalMarketConfig(symbol) {
