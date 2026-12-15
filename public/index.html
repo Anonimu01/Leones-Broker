@@ -5933,7 +5933,7 @@ async function loadPositions() {
             pnl,
             unrealizedPnl: pnl,
             notionalUsd: Number(p.notionalUsd ?? p.notional ?? NaN),
-            contractSize: Number(p.contractSize ?? 1),
+            contractSize: Number(p.contractSize ?? (symbol === 'XAUUSD' ? 100 : symbol === 'XAGUSD' ? 5000 : (/^[A-Z]{6}$/.test(symbol) ? 100000 : 1))),
             marginReserved: Number(p.marginReserved ?? 0),
             leverage: Number(p.leverage ?? 1),
             status: String(p.status || "open").toLowerCase(),
