@@ -2171,10 +2171,14 @@ app.post("/api/trade/open", async (req, res) => {
     }
 
     const side = normalizeSide(body.side);
-    let qty = normalizeQty(body);
+    const requestedNotionalUsd = Number(
+      body.positionSize ?? body.notionalUsd ?? body.notional ?? body.amountUsd
+    );
+    const usesUsdNotional = Number.isFinite(requestedNotionalUsd) && requestedNotionalUsd > 0;
+    let qty = usesUsdNotional ? null : normalizeQty(body);
 
-    if (!side || !qty) {
-      return res.status(400).json({ ok: false, error: "invalid_params" });
+    if (!side || (!usesUsdNotional && !qty)) {
+      return res.status(400).json({ ok: false, error: "invalid_params", message: "Indica un monto en USD o una cantidad válida." });
     }
 
     const wallet = await getWalletDocForUser(user._id);
@@ -2185,9 +2189,15 @@ app.post("/api/trade/open", async (req, res) => {
     const credit = Number(wallet.credit ?? 0) || 0;
     const marginUsed = Number(wallet.marginUsed ?? 0) || 0;
 
-    const rawLeverage = Number(wallet.leverageFactor ?? user.leverage);
-    const leverage =
-      Number.isFinite(rawLeverage) && rawLeverage > 0 ? rawLeverage : 10;
+    // La configuración guardada en la billetera es la fuente principal.
+    // Se contempla el campo del usuario por compatibilidad con cuentas anteriores.
+    const leverageCandidates = [
+      wallet.leverageFactor,
+      user.leverageFactor,
+      user.leverage
+    ].map(value => Number(value)).filter(value => Number.isFinite(value) && value > 0);
+    const configuredLeverage = leverageCandidates.find(value => value > 1);
+    const leverage = configuredLeverage || leverageCandidates[0] || 1;
 
     // =========================
     // PRICE
@@ -2223,60 +2233,50 @@ app.post("/api/trade/open", async (req, res) => {
     const freeMargin = Math.max(balanceOwn + credit + openPnl - legacyMarginNotDebited, 0);
 
     // =========================
-    // AUTO LOT SYSTEM
-    // =========================
-    const riskPerTrade = equity * 0.05;
-    const marginPerUnit = price / leverage;
-
-    let maxQty = marginPerUnit > 0 ? riskPerTrade / marginPerUnit : 0.01;
-    maxQty = Math.max(maxQty, 0.01);
-
-    if (qty <= 0.05) qty = 0.01;
-    else if (qty <= 0.5) qty = 0.1;
-    else qty = 1.0;
-
-    if (qty > maxQty) {
-      qty = Number(maxQty.toFixed(2));
-    }
-
-    // =========================
-    // RISK CALCULATION (USD)
+    // USD ORDER SIZE + RISK CALCULATION
     // =========================
     const contractSize = getPositionContractSize(symbol);
-    const notional = calculatePositionNotionalUsd(symbol, qty, price, contractSize);
-    if (!Number.isFinite(notional) || notional <= 0) {
+    let notional = null;
+
+    if (usesUsdNotional) {
+      // El campo "Monto / tamaño" representa el valor de la posición en USD.
+      // Convertimos ese valor a unidades/lotes del instrumento sin redondearlo
+      // a lotes fijos ni inflar el importe solicitado.
+      const oneUnitNotionalUsd = calculatePositionNotionalUsd(symbol, 1, price, contractSize);
+      if (!Number.isFinite(oneUnitNotionalUsd) || oneUnitNotionalUsd <= 0) {
+        return res.status(409).json({
+          ok: false,
+          error: "usd_conversion_unavailable",
+          message: "No hay una cotización de conversión disponible para calcular el monto en USD.",
+        });
+      }
+      qty = Number((requestedNotionalUsd / oneUnitNotionalUsd).toFixed(12));
+      notional = requestedNotionalUsd;
+    } else {
+      notional = calculatePositionNotionalUsd(symbol, qty, price, contractSize);
+    }
+
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(notional) || notional <= 0) {
       return res.status(409).json({
         ok: false,
         error: "usd_conversion_unavailable",
-        message: "No hay una cotización de conversión disponible para calcular el margen en USD.",
+        message: "No se pudo convertir el tamaño de la operación a USD.",
       });
     }
+
     const requiredMargin = notional / leverage;
-    const buyingPower = freeMargin * leverage;
 
-    // =========================
-    // 🔒 VALIDACIÓN REAL (CRÍTICA)
-    // =========================
-
-    // 1. NO hay margen libre suficiente
-    if (requiredMargin > freeMargin) {
+    // Solo se rechaza cuando el margen real en dólares supera el margen libre
+    // de esta cuenta. No se compara el notional completo contra el saldo.
+    if (requiredMargin > freeMargin + 1e-8) {
       return res.status(400).json({
         ok: false,
         error: "insufficient_margin",
-        message: "No tienes margen suficiente para abrir esta operación",
+        message: "El margen requerido supera el saldo libre de esta cuenta.",
         requiredMargin,
         freeMargin,
-      });
-    }
-
-    // 2. Apalancamiento no alcanza
-    if (notional > buyingPower) {
-      return res.status(400).json({
-        ok: false,
-        error: "insufficient_leverage",
-        message: "El apalancamiento no es suficiente para esta operación",
-        buyingPower,
-        notional,
+        notionalUsd: notional,
+        leverage,
       });
     }
 
@@ -2323,7 +2323,7 @@ app.post("/api/trade/open", async (req, res) => {
         ), 0);
         const txFreeMargin = Math.max(cashBefore + creditNow + txOpenPnl - txLegacyMargin, 0);
 
-        if (requiredMargin > txFreeMargin || requiredMargin > cashBefore) {
+        if (requiredMargin > txFreeMargin + 1e-8 || requiredMargin > cashBefore + 1e-8) {
           const error = new Error("insufficient_margin");
           error.code = "insufficient_margin";
           error.availableBalance = txFreeMargin;
@@ -2331,7 +2331,7 @@ app.post("/api/trade/open", async (req, res) => {
           throw error;
         }
 
-        const cashAfter = Number((cashBefore - requiredMargin).toFixed(8));
+        const cashAfter = Math.max(0, Number((cashBefore - requiredMargin).toFixed(8)));
         const debitedMarginBefore = txOpenPositions.reduce((sum, openPosition) => (
           openPosition.marginDebited ? sum + (Number(openPosition.marginReserved) || 0) : sum
         ), 0);
@@ -2356,6 +2356,7 @@ app.post("/api/trade/open", async (req, res) => {
           entryPrice: price,
           currentPrice: price,
           marginReserved: requiredMargin,
+          notionalUsd: notional,
           contractSize,
           marginDebited: true,
           leverage,
@@ -2387,7 +2388,9 @@ app.post("/api/trade/open", async (req, res) => {
       ok: true,
       msg: "OPENED",
       position,
-      autoLot: true,
+      notionalUsd: notional,
+      marginDebitedUsd: requiredMargin,
+      leverage,
       wallet: account.wallet,
       account: account.account,
     });
