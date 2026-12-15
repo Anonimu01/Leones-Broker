@@ -1004,9 +1004,6 @@ const transactionSchema = new mongoose.Schema(
   { minimize: false }
 );
 
-// Índice compuesto para leer el historial de un usuario ya ordenado por fecha.
-transactionSchema.index({ user: 1, createdAt: -1 });
-
 const Transaction = mongoose.models.Transaction || mongoose.model("Transaction", transactionSchema);
 
 async function recordTransaction({ user, type, amount = 0, status = "completed", note = "", balanceBefore = 0, balanceAfter = 0, meta = {}, source = "server.js" }) {
