@@ -1131,6 +1131,27 @@ async function loadAllPositionsForUser(userId) {
   return (rows || []).map((p) => { try { return annotatePosition(p); } catch { return p; } });
 }
 
+function serializeAccountUser(userDoc) {
+  if (!userDoc) return null;
+  const user = typeof userDoc.toObject === "function" ? userDoc.toObject() : userDoc;
+  return {
+    id: String(user._id || user.id || ""),
+    _id: String(user._id || user.id || ""),
+    name: user.name || "",
+    username: user.username || user.name || "",
+    email: user.email || "",
+    phone: user.phone || "",
+    address: user.address || "",
+    currency: user.currency || "USD",
+    balance: Number(user.balance || 0),
+    credit: Number(user.credit || 0),
+    leverageFactor: Number(user.leverageFactor || 1),
+    verified: Boolean(user.verified),
+    active: user.active !== false,
+    createdAt: user.createdAt || null,
+  };
+}
+
 async function buildAccountForUser(userDoc) {
   const wallet = await getWalletDocForUser(userDoc._id);
   const openPositions = await loadOpenPositionsForUser(userDoc._id);
@@ -1182,7 +1203,7 @@ async function buildAccountForUser(userDoc) {
       transactions: recentTransactions,
       openPnl,
     },
-    user: userDoc.toObject ? userDoc.toObject() : userDoc,
+    user: serializeAccountUser(userDoc),
     wallet: walletSnapshot,
     positions: openPositions,
     transactions: recentTransactions,
@@ -1269,7 +1290,7 @@ function buildEmptyAccountPayload(userDoc) {
       winningTrades: 0,
       losingTrades: 0,
     },
-    user: userDoc?.toObject ? userDoc.toObject() : userDoc || null,
+    user: serializeAccountUser(userDoc),
     wallet: walletSnapshot,
     positions: [],
     transactions: [],
@@ -1510,7 +1531,8 @@ app.get("/api/transactions/:userId", async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    return res.json({ ok: true, count: transactions.length, transactions, data: transactions });
+    // Mantener la respuesta compatible con la tabla antigua; la consulta ya está limitada al token dueño.
+    return res.json(transactions);
   } catch (err) {
     console.error("❌ ERROR transactions:", err);
     return res.status(500).json({ ok: false, error: "server_error" });
