@@ -304,15 +304,19 @@ export const updateLivePrice = async ({ symbol, price }) => {
     for (const p of positions) {
       if (normalizeSymbol(p.symbol) !== clean) continue;
 
+      const contractSize = Number(p.contractSize) > 0
+        ? Number(p.contractSize)
+        : (/^[A-Z]{6}$/.test(normalizeSymbol(p.symbol)) ? 100000 : 1);
       const pnl = computePnl({
         side: p.side,
         entryPrice: p.entryPrice,
         exitPrice: live,
-        qty: p.qty,
+        qty: Number(p.qty) * contractSize,
       });
 
       p.currentPrice = live;
       p.pnl = pnl;
+      p.unrealizedPnl = pnl;
 
       await p.save();
     }
