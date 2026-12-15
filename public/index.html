@@ -1728,7 +1728,7 @@ if (window.__LEONES_BOOTED__) {
 
       const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
       const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
-      const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
+      const pnl = safeAccount.pnl ?? safeAccount.openPnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
 
       const nameSpan = document.getElementById('private-name-full');
       if (nameSpan) nameSpan.textContent = displayName || 'Cuenta';
@@ -3152,7 +3152,7 @@ if (resetForm) {
           <div class="card"><div class="muted">Balance Total</div><div class="value" id="balanceTotal">—</div><div class="muted" style="margin-top:6px">Estado en tiempo real</div></div>
           <div class="card"><div class="muted">Inversiones Activas</div><div class="value" id="activeInvestments">—</div><div class="muted" style="margin-top:6px">Posiciones: <strong id="pos-count">0</strong></div></div>
           <div class="card"><div class="muted">Efectivo Disponible</div><div class="value" id="cashAvail">—</div><div class="muted" style="margin-top:6px">Listo para operar</div></div>
-          <div class="card"><div class="muted">Ganancia / Pérdida</div><div class="value" id="pnlTotal">—</div><div class="muted" style="margin-top:6px">Este mes</div></div>
+          <div class="card"><div class="muted">Ganancia / Pérdida</div><div class="value" id="pnlTotal">—</div><div class="muted" style="margin-top:6px">Posiciones abiertas</div></div>
         </div>
 
         <div>
@@ -4169,8 +4169,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         align-items:start;
       }
 
-      #${ROOT_ID} #tv_chart_container,
-      #${ROOT_ID} #tv_chart_container_bottom{
+      #${ROOT_ID} #leones_ext2_tv_chart_container,
+      #${ROOT_ID} #leones_ext2_tv_chart_container_bottom{
         width:100%;
         min-height:440px;
         height:clamp(460px, 68vh, 820px);
@@ -4293,8 +4293,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         #${ROOT_ID} #brokerColumns{
           grid-template-columns:1fr;
         }
-        #${ROOT_ID} #tv_chart_container,
-        #${ROOT_ID} #tv_chart_container_bottom{
+        #${ROOT_ID} #leones_ext2_tv_chart_container,
+        #${ROOT_ID} #leones_ext2_tv_chart_container_bottom{
           min-height:360px;
           height:58vh;
         }
@@ -4421,7 +4421,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const email = safeAccount.email || getUser().email || '--';
     const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
     const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
-    const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
+    const pnl = safeAccount.pnl ?? safeAccount.openPnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
     const lev = effectiveLeverage(getActiveSymbolMeta());
     const operating = calcOperatingPower(balance || 0, lev || 1);
     const marginUsed = safeAccount.marginUsed ?? safeAccount.margin ?? safeAccount.usedMargin ?? null;
@@ -4452,6 +4452,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
+    const overviewPnl = document.getElementById('pnlTotal');
+    if (overviewPnl) {
+      overviewPnl.textContent = pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--';
+      overviewPnl.style.color = Number(pnl) >= 0 ? '#00d68f' : '#ff5b6b';
+    }
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
     setTextAll(['brokerAccountOperating', 'brokerAccountOperatingBottom'], balance !== null && balance !== undefined ? formatMoney(operating, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountMargin', 'brokerAccountMarginBottom'], marginUsed !== null && marginUsed !== undefined ? formatMoney(marginUsed, DEFAULT_CURRENCY) : '--');
@@ -4822,7 +4827,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const name = getAccountNameSource(account);
     const balance = account.balance ?? account.bal ?? account.walletBalance ?? account.deposit ?? account.funds ?? ACCOUNT.balance;
     const equity = account.equity ?? account.totalEquity ?? ACCOUNT.equity;
-    const pnl = account.pnl ?? account.profitLoss ?? account.unrealizedPnl ?? 0;
+    const pnl = account.pnl ?? account.openPnl ?? account.profitLoss ?? account.unrealizedPnl ?? 0;
     const lev = effectiveLeverage(getActiveSymbolMeta());
     const operating = calcOperatingPower(Number(balance || 0), lev || 1);
     const marginUsed = account.marginUsed ?? account.margin ?? account.usedMargin ?? ACCOUNT.usedMargin;
@@ -4832,6 +4837,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     setTextAll(['brokerAccountBalance', 'brokerAccountBalanceBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountEquity', 'brokerAccountEquityBottom'], equity !== null && equity !== undefined ? formatMoney(equity, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountPnl', 'brokerAccountPnlBottom'], pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--');
+    const overviewPnl = document.getElementById('pnlTotal');
+    if (overviewPnl) {
+      overviewPnl.textContent = pnl !== null && pnl !== undefined ? formatMoney(pnl, DEFAULT_CURRENCY) : '--';
+      overviewPnl.style.color = Number(pnl) >= 0 ? '#00d68f' : '#ff5b6b';
+    }
     setTextAll(['brokerAccountLeverage', 'brokerAccountLeverageBottom'], lev ? `1:${lev}` : '--');
     setTextAll(['brokerAccountOperating', 'brokerAccountOperatingBottom'], balance !== null && balance !== undefined ? formatMoney(operating, DEFAULT_CURRENCY) : '--');
     setTextAll(['brokerAccountMargin', 'brokerAccountMarginBottom'], marginUsed !== null && marginUsed !== undefined ? formatMoney(marginUsed, DEFAULT_CURRENCY) : '--');
@@ -4934,14 +4944,15 @@ function initChart(widget) {
     console.warn("initChart error:", e);
   }
 }
-async function openTradingView(meta, containerId = 'tv_chart_container') {
+async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_container') {
   const resolved = meta || getActiveSymbolMeta();
   if (!resolved) throw new Error('No hay símbolos reales para graficar');
 
   const symbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
   if (!symbol) throw new Error('El símbolo no es válido');
 
-  const container = document.getElementById(containerId);
+  const brokerRoot = document.getElementById(ROOT_ID);
+  const container = brokerRoot?.querySelector(`#${containerId}`) || document.getElementById(containerId);
   if (!container) throw new Error('No existe el contenedor del gráfico');
 
   container.innerHTML = '';
@@ -5012,8 +5023,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
     renderBottomPanels();
 
     if (openChart) {
-      openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
-      openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
+      openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
+      openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
     }
   }
 
@@ -5323,6 +5334,13 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
       if (!socket || socket.__leonesExt2Bound) return;
       socket.__leonesExt2Bound = true;
 
+      const isCurrentBrokerUserEvent = (payload = {}) => {
+        const user = getUser() || {};
+        const currentUserId = String(user._id || user.id || user.userId || user.user?._id || user.user?.id || '').trim();
+        const eventUserId = String(payload?.userId || payload?.account?.userId || '').trim();
+        return Boolean(currentUserId && eventUserId && currentUserId === eventUserId);
+      };
+
       const ingestQuotes = (payload) => {
         const arr = asArrayResponse(payload);
         if (!arr.length && payload && typeof payload === 'object') {
@@ -5394,34 +5412,22 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
 
       ['account_update', 'wallet_update', 'balance_update']
         .forEach(evt => socket.on(evt, (payload) => {
+          if (!isCurrentBrokerUserEvent(payload)) return;
           const account = extractAccountSource(payload);
           syncAccountView(account);
-          renderBottomPanels();
         }));
 
       ['positions_update', 'position_update', 'orders_update']
-        .forEach(evt => socket.on(evt, () => loadPositions().catch(() => {})));
+        .forEach(evt => socket.on(evt, (payload) => {
+          if (!isCurrentBrokerUserEvent(payload)) return;
+          loadPositions().catch(() => {});
+        }));
 
       ['order_filled', 'order_opened', 'order_closed', 'trade_opened', 'trade_closed']
         .forEach(evt => socket.on(evt, (payload) => {
-          const pnlRaw =
-            payload?.realizedPnl ??
-            payload?.pnl ??
-            payload?.profitLoss ??
-            payload?.data?.realizedPnl ??
-            payload?.data?.pnl ??
-            payload?.data?.profitLoss ??
-            null;
-
-          const pnl = Number(pnlRaw);
-          if (isFinite(pnl) && pnl !== 0) {
-            const current = Number(ACCOUNT.balance);
-            if (isFinite(current)) {
-              ACCOUNT.balance = current + pnl;
-              syncAccountView({ ...(state.account || {}), balance: ACCOUNT.balance, equity: ACCOUNT.equity });
-            }
-          }
-
+          if (!isCurrentBrokerUserEvent(payload)) return;
+          // The server is authoritative for realized P/L and balance updates.
+          // Never add the event P/L locally on top of the committed server balance.
           requestBackendRefresh().catch(() => {});
         }));
     } catch (e) {
@@ -5940,7 +5946,7 @@ async function loadPositions() {
             </div>
             <button class="btn glow" data-action="open-chart-bottom">Abrir gráfico</button>
           </div>
-          <div id="tv_chart_container_bottom"></div>
+          <div id="leones_ext2_tv_chart_container_bottom"></div>
 
           <div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);">
             <div style="font-weight:900;margin-bottom:10px;">Ticket de orden</div>
@@ -6114,7 +6120,7 @@ async function loadPositions() {
         </div>
         <button class="btn glow" data-action="open-chart">Abrir gráfico</button>
       </div>
-      <div id="tv_chart_container"></div>
+      <div id="leones_ext2_tv_chart_container"></div>
     `;
     left.appendChild(chart);
 
@@ -6292,14 +6298,14 @@ async function loadPositions() {
         if (action === 'open-chart') {
           ev.preventDefault();
           const meta = getActiveSymbolMeta();
-          if (meta) await openTradingView(meta, 'tv_chart_container');
+          if (meta) await openTradingView(meta, 'leones_ext2_tv_chart_container');
           return;
         }
 
         if (action === 'open-chart-bottom') {
           ev.preventDefault();
           const meta = getActiveSymbolMeta();
-          if (meta) await openTradingView(meta, 'tv_chart_container_bottom');
+          if (meta) await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom');
           return;
         }
 
@@ -6382,7 +6388,6 @@ async function loadPositions() {
         loadPositions().catch(() => {});
         loadRealQuotes().then(() => {
           renderSymbolsGrid();
-          renderBottomPanels();
           const meta = getActiveSymbolMeta();
           if (meta) renderSymbolDetails(meta);
         }).catch(() => {});
@@ -6478,8 +6483,8 @@ async function loadPositions() {
       renderBottomPanels();
 
       if (!state.lastChartSymbol || state.lastChartSymbol !== meta.tvSymbol) {
-        await openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
+        await openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
       }
 
       requestRealtimeForSymbol(meta);
@@ -7035,7 +7040,7 @@ window.addEventListener('load', () => {
 ========================= */
 setInterval(() => {
   try {
-    renderBottomPanelsWrapper();
+    // Keep the five-second upkeep without rebuilding Overview/market panels.
     syncOrderFields();
     updateFloatingTrades();
   } catch (e) {}

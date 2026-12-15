@@ -443,6 +443,96 @@ function normalizePositionSymbol(body = {}) {
   return normalizeSymbol(raw);
 }
 
+const FX_CURRENCIES = new Set([
+  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
+  "SEK", "NOK", "DKK", "SGD", "HKD", "CNY", "CNH", "MXN",
+  "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "INR",
+  "KRW", "BRL", "AED", "SAR", "TWD", "MYR", "IDR", "PHP"
+]);
+
+function isForexCurrencyPair(symbolValue) {
+  const symbol = normalizeSymbol(symbolValue);
+  if (!/^[A-Z]{6}$/.test(symbol)) return false;
+  return FX_CURRENCIES.has(symbol.slice(0, 3)) && FX_CURRENCIES.has(symbol.slice(3, 6));
+}
+
+function getPositionContractSize(positionOrSymbol = {}) {
+  const symbolValue = typeof positionOrSymbol === "string"
+    ? positionOrSymbol
+    : (positionOrSymbol.symbol || positionOrSymbol.tvSymbol || "");
+  const explicit = typeof positionOrSymbol === "object"
+    ? Number(positionOrSymbol.contractSize ?? positionOrSymbol.contractMultiplier)
+    : NaN;
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+
+  const symbol = normalizeSymbol(symbolValue);
+  if (symbol === "XAUUSD") return 100;
+  if (symbol === "XAGUSD") return 5000;
+  if (isForexCurrencyPair(symbol)) return 100000;
+  return 1;
+}
+
+function calculatePositionNotionalUsd(symbolValue, qtyValue, priceValue, contractSizeValue = null) {
+  const symbol = normalizeSymbol(symbolValue);
+  const qty = Number(qtyValue);
+  const price = Number(priceValue);
+  const contractSize = Number(contractSizeValue) > 0
+    ? Number(contractSizeValue)
+    : getPositionContractSize(symbolValue);
+
+  if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return null;
+
+  if (symbol === "XAUUSD" || symbol === "XAGUSD") {
+    return qty * contractSize * price;
+  }
+
+  if (isForexCurrencyPair(symbol)) {
+    const baseCurrency = symbol.slice(0, 3);
+    const quoteCurrency = symbol.slice(3, 6);
+    const baseUnits = qty * contractSize;
+
+    if (quoteCurrency === "USD") return baseUnits * price;
+    if (baseCurrency === "USD") return baseUnits;
+
+    const baseUsd = getCurrentPriceForSymbol(`${baseCurrency}USD`);
+    if (Number.isFinite(baseUsd) && baseUsd > 0) return baseUnits * baseUsd;
+
+    const usdBase = getCurrentPriceForSymbol(`USD${baseCurrency}`);
+    if (Number.isFinite(usdBase) && usdBase > 0) return baseUnits / usdBase;
+
+    return null;
+  }
+
+  return qty * contractSize * price;
+}
+
+function convertQuotePnlToUsd(symbolValue, quotePnl, currentPrice) {
+  const symbol = normalizeSymbol(symbolValue);
+  const amount = Number(quotePnl);
+  const price = Number(currentPrice);
+  if (!Number.isFinite(amount)) return null;
+
+  if (!isForexCurrencyPair(symbol)) {
+    return amount;
+  }
+
+  const baseCurrency = symbol.slice(0, 3);
+  const quoteCurrency = symbol.slice(3, 6);
+  if (quoteCurrency === "USD") return amount;
+
+  if (baseCurrency === "USD" && Number.isFinite(price) && price > 0) {
+    return amount / price;
+  }
+
+  const quoteUsd = getCurrentPriceForSymbol(`${quoteCurrency}USD`);
+  if (Number.isFinite(quoteUsd) && quoteUsd > 0) return amount * quoteUsd;
+
+  const usdQuote = getCurrentPriceForSymbol(`USD${quoteCurrency}`);
+  if (Number.isFinite(usdQuote) && usdQuote > 0) return amount / usdQuote;
+
+  return null;
+}
+
 function normalizeQty(body = {}) {
   const n = Number(body.qty ?? body.quantity ?? body.amount ?? body.positionSize ?? body.notional ?? body.size ?? body.volume ?? body.lots ?? body.contracts ?? body.units ?? body.lotSize);
   return Number.isFinite(n) && n > 0 ? n : null;
@@ -693,7 +783,10 @@ function computePositionPnl(position = {}, currentPrice = null) {
   const side = normalizeSide(position.side || position.direction || position.positionSide);
   const px = Number(currentPrice ?? position.currentPrice ?? entry) || entry;
   const sign = side === "SELL" ? -1 : 1;
-  return (px - entry) * qty * sign;
+  const contractSize = getPositionContractSize(position);
+  const quotePnl = (px - entry) * qty * contractSize * sign;
+  const pnlUsd = convertQuotePnlToUsd(position.symbol, quotePnl, px);
+  return Number.isFinite(pnlUsd) ? pnlUsd : null;
 }
 
 function annotatePosition(position = {}) {
@@ -704,8 +797,11 @@ function annotatePosition(position = {}) {
   const qty = Number(position.qty ?? position.quantity ?? position.amount ?? position.positionSize ?? 0) || 0;
   const side = normalizeSide(position.side || position.direction || position.positionSide);
   const sign = side === "SELL" ? -1 : 1;
-  const pnl = isClosedPosition(position) ? Number(position.realizedPnl ?? position.pnl ?? 0) || 0 : (currentPrice - entryPrice) * qty * sign;
-  return { ...position, entryPrice, currentPrice, qty, pnl, unrealizedPnl: pnl, isOpen: !isClosedPosition(position) };
+  const calculatedPnl = computePositionPnl(position, currentPrice);
+  const pnl = isClosedPosition(position)
+    ? (Number(position.realizedPnl ?? position.pnl ?? 0) || 0)
+    : calculatedPnl;
+  return { ...position, entryPrice, currentPrice, qty, pnl, unrealizedPnl: pnl, pnlCurrency: "USD", isOpen: !isClosedPosition(position) };
 }
 
 async function getUserDocFromBearer(req) {
@@ -727,15 +823,20 @@ async function getWalletDocForUser(userId) {
   let wallet = await Wallet.findOne({ user: userId }).catch(() => null);
 
   if (!wallet) {
+    const user = await User.findById(userId).select("balance balanceOwn credit leverageFactor").lean().catch(() => null);
+    const balanceOwn = Number(user?.balanceOwn ?? user?.balance ?? 0) || 0;
+    const credit = Number(user?.credit ?? 0) || 0;
+    const leverageFactor = Number(user?.leverageFactor ?? 1) || 1;
+
     wallet = await Wallet.create({
       user: userId,
-      balanceOwn: 0,
-      balance: 0,
-      credit: 0,
+      balanceOwn,
+      balance: balanceOwn,
+      credit,
       marginUsed: 0,
-      leverageFactor: 1,
-      equity: 0,
-      freeMargin: 0,
+      leverageFactor,
+      equity: balanceOwn + credit,
+      freeMargin: balanceOwn + credit,
       marginLevel: 0,
     });
   }
@@ -743,18 +844,26 @@ async function getWalletDocForUser(userId) {
   return wallet;
 }
 
-function normalizeWalletSnapshot(wallet, openPnl = 0) {
+function normalizeWalletSnapshot(wallet, openPnl = 0, openPositions = []) {
   const balanceOwn = Number(wallet?.balanceOwn ?? wallet?.balance ?? 0) || 0;
   const credit = Number(wallet?.credit ?? 0) || 0;
   const marginUsed = Math.max(Number(wallet?.marginUsed ?? 0) || 0, 0);
   const pnl = Number(openPnl ?? 0) || 0;
-  const equity = balanceOwn + marginUsed + pnl + credit;
-  const freeMargin = Math.max(balanceOwn + pnl + credit, 0);
+  const positions = Array.isArray(openPositions) ? openPositions : [];
+  const marginAlreadyDebited = positions.reduce((sum, position) => (
+    position.marginDebited ? sum + (Number(position.marginReserved) || 0) : sum
+  ), 0);
+  const legacyMarginNotDebited = positions.reduce((sum, position) => (
+    !position.marginDebited ? sum + (Number(position.marginReserved) || 0) : sum
+  ), 0);
+  const equity = balanceOwn + marginAlreadyDebited + pnl + credit;
+  const freeMargin = Math.max(balanceOwn + pnl + credit - legacyMarginNotDebited, 0);
   const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
   return {
     balance: balanceOwn,
     balanceOwn,
     credit,
+    pnl,
     equity,
     marginUsed,
     freeMargin,
@@ -847,8 +956,15 @@ async function buildAccountForUser(userDoc) {
   const recentTransactions = await loadTransactionsForUser(userDoc._id, 20);
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
-  const openPnl = (openPositions || []).reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0);
-  const normalizedWallet = normalizeWalletSnapshot(walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance } : { balanceOwn: balance, balance }, openPnl);
+  const openPnl = (openPositions || []).reduce((sum, p) => {
+    const value = Number(p.unrealizedPnl ?? p.pnl);
+    return Number.isFinite(value) ? sum + value : sum;
+  }, 0);
+  const normalizedWallet = normalizeWalletSnapshot(
+    walletSnapshot ? { ...walletSnapshot, balanceOwn: balance, balance } : { balanceOwn: balance, balance },
+    openPnl,
+    openPositions
+  );
 
   return {
     account: {
@@ -888,19 +1004,14 @@ async function buildAccountForUser(userDoc) {
 
 function emitStateUpdates(userId, accountPayload = null, positions = null, transaction = null) {
   try {
+    if (!userId) return;
     const account = accountPayload?.account || accountPayload || null;
-    const payload = { userId, account };
-    io.emit("wallet_update", payload);
-    io.emit("account_update", payload);
-    if (Array.isArray(positions)) io.emit("positions_update", { userId, positions });
-    if (transaction) io.emit("transactions_update", { userId, transaction });
-    if (userId) {
-      const room = `user:${String(userId)}`;
-      io.to(room).emit("wallet_update", payload);
-      io.to(room).emit("account_update", payload);
-      if (Array.isArray(positions)) io.to(room).emit("positions_update", { userId, positions });
-      if (transaction) io.to(room).emit("transactions_update", { userId, transaction });
-    }
+    const payload = { userId: String(userId), account };
+    const room = `user:${String(userId)}`;
+    io.to(room).emit("wallet_update", payload);
+    io.to(room).emit("account_update", payload);
+    if (Array.isArray(positions)) io.to(room).emit("positions_update", { userId: String(userId), positions });
+    if (transaction) io.to(room).emit("transactions_update", { userId: String(userId), transaction });
   } catch (e) {
     console.warn("emitStateUpdates error:", e?.message || e);
   }
@@ -1022,7 +1133,10 @@ async function syncLivePnLForSymbol(symbol) {
     const updateTime = new Date();
     for (const pos of matchedRows) {
       const livePnl = computePositionPnl(pos, currentPrice);
-      await Position.updateOne({ _id: pos._id }, { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }).catch(() => null);
+      await Position.updateOne(
+        { _id: pos._id, user: pos.user, status: { $in: ["OPEN", "open", "Open"] } },
+        { $set: { currentPrice, pnl: livePnl, unrealizedPnl: livePnl, updatedAt: updateTime } }
+      ).catch(() => null);
     }
     const userIds = [...new Set(matchedRows.map((p) => String(p.user)))];
     for (const userId of userIds) {
@@ -1044,7 +1158,10 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const qty = Number(position.qty ?? position.quantity ?? position.amount ?? 0) || 0;
   const sign = side === "SELL" ? -1 : 1;
   const closePx = Number(currentPrice) > 0 ? Number(currentPrice) : entryPrice;
-  const realizedPnl = (closePx - entryPrice) * qty * sign;
+  const calculatedRealizedPnl = computePositionPnl(position, closePx);
+  const realizedPnl = Number.isFinite(calculatedRealizedPnl)
+    ? calculatedRealizedPnl
+    : (closePx - entryPrice) * qty * sign;
 
   const wallet = await getWalletDocForUser(user._id);
   const balanceBefore = Number(wallet.balanceOwn ?? wallet.balance ?? user.balance ?? 0) || 0;
@@ -1120,7 +1237,15 @@ app.get("/api/transactions/:userId", async (req, res) => {
       });
     }
 
-    const transactions = await Transaction.find({ user: userId })
+    const authenticatedUser = await safeGetUserFromBearer(req);
+    if (!authenticatedUser) {
+      return res.status(401).json({ ok: false, error: "Unauthorized" });
+    }
+    if (String(authenticatedUser._id) !== String(userId)) {
+      return res.status(403).json({ ok: false, error: "Forbidden" });
+    }
+
+    const transactions = await Transaction.find({ user: authenticatedUser._id })
       .sort({ createdAt: -1 });
 
     return res.json(transactions);
@@ -2070,17 +2195,32 @@ app.post("/api/trade/open", async (req, res) => {
     let price =
       Number(body.price) ||
       Number(body.entryPrice) ||
-      getSimulatedPrice(symbol);
+      getInternalPrice(symbol);
 
     if (!Number.isFinite(price) || price <= 0) {
-      price = getSimulatedPrice(symbol);
+      price = getInternalPrice(symbol);
     }
 
     // =========================
     // ACCOUNT + MARGIN
     // =========================
-    const equity = balanceOwn + credit;
-    const freeMargin = Math.max(equity - marginUsed, 0);
+    const currentOpenPositions = await Position.find({
+      user: user._id,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).select("symbol side entryPrice currentPrice qty marginReserved marginDebited contractSize").lean();
+
+    const openPnl = currentOpenPositions.reduce((sum, position) => {
+      const value = computePositionPnl(position, position.currentPrice);
+      return Number.isFinite(value) ? sum + value : sum;
+    }, 0);
+    const legacyMarginNotDebited = currentOpenPositions.reduce((sum, position) => (
+      !position.marginDebited ? sum + (Number(position.marginReserved) || 0) : sum
+    ), 0);
+    const marginAlreadyDebited = currentOpenPositions.reduce((sum, position) => (
+      position.marginDebited ? sum + (Number(position.marginReserved) || 0) : sum
+    ), 0);
+    const equity = balanceOwn + credit + openPnl + marginAlreadyDebited;
+    const freeMargin = Math.max(balanceOwn + credit + openPnl - legacyMarginNotDebited, 0);
 
     // =========================
     // AUTO LOT SYSTEM
@@ -2100,9 +2240,17 @@ app.post("/api/trade/open", async (req, res) => {
     }
 
     // =========================
-    // RISK CALCULATION
+    // RISK CALCULATION (USD)
     // =========================
-    const notional = qty * price;
+    const contractSize = getPositionContractSize(symbol);
+    const notional = calculatePositionNotionalUsd(symbol, qty, price, contractSize);
+    if (!Number.isFinite(notional) || notional <= 0) {
+      return res.status(409).json({
+        ok: false,
+        error: "usd_conversion_unavailable",
+        message: "No hay una cotización de conversión disponible para calcular el margen en USD.",
+      });
+    }
     const requiredMargin = notional / leverage;
     const buyingPower = freeMargin * leverage;
 
@@ -2133,36 +2281,103 @@ app.post("/api/trade/open", async (req, res) => {
     }
 
     // =========================
-    // WALLET UPDATE
+    // RESERVA DE MARGEN + POSICIÓN ATÓMICAS
     // =========================
-    wallet.marginUsed = marginUsed + requiredMargin;
+    // Solo se reserva efectivo propio. El crédito permanece separado porque
+    // el cierre existente devuelve el margen reservado al saldo propio.
+    const session = await mongoose.startSession();
+    let position = null;
+    let committedUser = null;
 
-    wallet.balanceOwn = balanceOwn;
-    wallet.balance = wallet.balanceOwn;
+    try {
+      await session.withTransaction(async () => {
+        const txUser = await User.findById(user._id).session(session);
+        if (!txUser) throw new Error("user_not_found");
 
-    wallet.equity = equity;
-    wallet.freeMargin = Math.max(equity - wallet.marginUsed, 0);
+        let txWallet = await Wallet.findOne({ user: txUser._id }).session(session);
+        if (!txWallet) {
+          txWallet = new Wallet({
+            user: txUser._id,
+            balanceOwn: Number(txUser.balance ?? 0) || 0,
+            balance: Number(txUser.balance ?? 0) || 0,
+            credit: Number(txUser.credit ?? 0) || 0,
+            marginUsed: 0,
+            leverageFactor: Number(txUser.leverageFactor ?? 1) || 1,
+          });
+        }
 
-    await wallet.save();
+        const cashBefore = Number(txWallet.balanceOwn ?? txWallet.balance ?? txUser.balance ?? 0) || 0;
+        const creditNow = Number(txWallet.credit ?? 0) || 0;
+        const marginBefore = Number(txWallet.marginUsed ?? 0) || 0;
+        const txOpenPositions = await Position.find({
+          user: txUser._id,
+          status: { $in: ["OPEN", "open", "Open"] },
+        }).session(session).select("symbol side entryPrice currentPrice qty marginReserved marginDebited contractSize").lean();
 
-    // =========================
-    // POSITION
-    // =========================
-    const position = await Position.create({
-      user: user._id,
-      symbol,
-      side,
-      qty,
-      entryPrice: price,
-      currentPrice: price,
-      marginReserved: requiredMargin,
-      leverage,
-      status: "OPEN",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+        const txOpenPnl = txOpenPositions.reduce((sum, openPosition) => {
+          const value = computePositionPnl(openPosition, openPosition.currentPrice);
+          return Number.isFinite(value) ? sum + value : sum;
+        }, 0);
+        const txLegacyMargin = txOpenPositions.reduce((sum, openPosition) => (
+          !openPosition.marginDebited ? sum + (Number(openPosition.marginReserved) || 0) : sum
+        ), 0);
+        const txFreeMargin = Math.max(cashBefore + creditNow + txOpenPnl - txLegacyMargin, 0);
 
-    const account = await safeBuildAccountForUser(user);
+        if (requiredMargin > txFreeMargin || requiredMargin > cashBefore) {
+          const error = new Error("insufficient_margin");
+          error.code = "insufficient_margin";
+          error.availableBalance = txFreeMargin;
+          error.requiredMargin = requiredMargin;
+          throw error;
+        }
+
+        const cashAfter = Number((cashBefore - requiredMargin).toFixed(8));
+        const debitedMarginBefore = txOpenPositions.reduce((sum, openPosition) => (
+          openPosition.marginDebited ? sum + (Number(openPosition.marginReserved) || 0) : sum
+        ), 0);
+
+        txWallet.balanceOwn = cashAfter;
+        txWallet.balance = cashAfter;
+        txWallet.marginUsed = Number((marginBefore + requiredMargin).toFixed(8));
+        txWallet.pnl = Number(txOpenPnl.toFixed(8));
+        txWallet.equity = Number((cashAfter + debitedMarginBefore + requiredMargin + creditNow + txOpenPnl).toFixed(8));
+        txWallet.freeMargin = Number(Math.max(cashAfter + creditNow + txOpenPnl - txLegacyMargin, 0).toFixed(8));
+        txWallet.updatedAt = new Date();
+        await txWallet.save({ session });
+
+        txUser.balance = cashAfter;
+        await txUser.save({ session });
+
+        const created = await Position.create([{
+          user: txUser._id,
+          symbol,
+          side,
+          qty,
+          entryPrice: price,
+          currentPrice: price,
+          marginReserved: requiredMargin,
+          contractSize,
+          marginDebited: true,
+          leverage,
+          pnl: 0,
+          unrealizedPnl: 0,
+          status: "OPEN",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }], { session });
+
+        position = created[0];
+        committedUser = txUser;
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!position || !committedUser) {
+      throw new Error("trade_transaction_not_committed");
+    }
+
+    const account = await safeBuildAccountForUser(committedUser);
     const annotatedPosition = annotatePosition(position.toObject());
 
     emitStateUpdates(user._id, account, [annotatedPosition], null);
@@ -2178,6 +2393,15 @@ app.post("/api/trade/open", async (req, res) => {
     });
 
   } catch (err) {
+    if (err?.code === "insufficient_margin" || err?.message === "insufficient_margin") {
+      return res.status(400).json({
+        ok: false,
+        error: "insufficient_margin",
+        message: "No hay saldo propio suficiente para reservar el margen requerido.",
+        availableBalance: Number(err.availableBalance ?? 0),
+        requiredMargin: Number(err.requiredMargin ?? 0),
+      });
+    }
     console.error("/api/trade/open error:", err);
 
     return res.status(500).json({
@@ -2197,12 +2421,12 @@ app.post("/api/trade/open", async (req, res) => {
    ROUTES MODULARES
    ====================================================== */
 /* ======================================================
-   PRECIO SIMULADO INTERNO
+   PRECIO INTERNO
    ====================================================== */
 
-const simulatedPrices = new Map();
+const internalPriceCache = new Map();
 
-function generateBasePrice(symbol = "") {
+function createInitialPrice(symbol = "") {
   const s = String(symbol).toUpperCase();
 
   // precios base por tipo
@@ -2217,14 +2441,14 @@ function generateBasePrice(symbol = "") {
   return 50 + Math.random() * 500;
 }
 
-function getSimulatedPrice(symbol) {
+function getInternalPrice(symbol) {
   symbol = String(symbol || "").toUpperCase().trim();
 
-  if (!simulatedPrices.has(symbol)) {
-    simulatedPrices.set(symbol, generateBasePrice(symbol));
+  if (!internalPriceCache.has(symbol)) {
+    internalPriceCache.set(symbol, createInitialPrice(symbol));
   }
 
-  let current = simulatedPrices.get(symbol);
+  let current = internalPriceCache.get(symbol);
 
   // movimiento aleatorio natural
   const movement = (Math.random() - 0.5) * (current * 0.01);
@@ -2233,10 +2457,10 @@ function getSimulatedPrice(symbol) {
 
   // nunca permitir <= 0
   if (current <= 0) {
-    current = generateBasePrice(symbol);
+    current = createInitialPrice(symbol);
   }
 
-  simulatedPrices.set(symbol, current);
+  internalPriceCache.set(symbol, current);
 
   return Number(current.toFixed(2));
 }
@@ -2251,11 +2475,10 @@ app.get("/api/price", async (req, res) => {
       .trim()
       .toUpperCase();
 
-    const price = getSimulatedPrice(symbol);
+    const price = getInternalPrice(symbol);
 
     return res.json({
       ok: true,
-      simulated: true,
       symbol,
       price
     });
@@ -2266,7 +2489,6 @@ app.get("/api/price", async (req, res) => {
     // fallback ABSOLUTO
     return res.json({
       ok: true,
-      simulated: true,
       symbol: "FALLBACK",
       price: 100
     });
@@ -2385,17 +2607,36 @@ io.on("connection", (socket) => {
 
   try { socket.emit("prices_snapshot", getPriceStore() || {}); } catch { socket.emit("prices_snapshot", {}); }
 
-  socket.on("join_user_room", async ({ token, userId } = {}) => {
-    try {
-      let uid = String(userId || "").trim();
-      if (!uid && token && process.env.JWT_SECRET) {
-        const payload = jwt.verify(String(token), process.env.JWT_SECRET);
-        uid = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+  // A private room is derived only from the signed token sent during Socket.IO
+  // connection. A client-supplied userId is never sufficient for authorization.
+  try {
+    const handshakeToken = String(socket.handshake?.auth?.token || "");
+    if (handshakeToken && process.env.JWT_SECRET) {
+      const payload = jwt.verify(handshakeToken, process.env.JWT_SECRET);
+      const authenticatedId = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+      if (authenticatedId) {
+        socket.data.userId = authenticatedId;
+        socket.join(`user:${authenticatedId}`);
       }
-      if (!uid) return;
-      socket.join(`user:${uid}`);
-      socket.data.userId = uid;
-      socket.emit("room_joined", { ok: true, userId: uid });
+    }
+  } catch {
+    socket.data.userId = null;
+  }
+
+  socket.on("join_user_room", ({ token, userId } = {}) => {
+    try {
+      if (!token || !process.env.JWT_SECRET) {
+        return socket.emit("room_joined", { ok: false, error: "invalid_token" });
+      }
+      const payload = jwt.verify(String(token), process.env.JWT_SECRET);
+      const authenticatedId = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+      const requestedId = String(userId || authenticatedId).trim();
+      if (!authenticatedId || requestedId !== authenticatedId || (socket.data.userId && socket.data.userId !== authenticatedId)) {
+        return socket.emit("room_joined", { ok: false, error: "forbidden" });
+      }
+      socket.data.userId = authenticatedId;
+      socket.join(`user:${authenticatedId}`);
+      socket.emit("room_joined", { ok: true, userId: authenticatedId });
     } catch {
       socket.emit("room_joined", { ok: false, error: "invalid_token" });
     }

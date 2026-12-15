@@ -22,9 +22,12 @@ const WalletSchema = new mongoose.Schema({
 
 // virtuals for convenience
 WalletSchema.virtual("freeMargin").get(function () {
-  // freeMargin = equity - marginUsed, where equity = balanceOwn + credit + pnl
-  const equity = (this.balanceOwn || 0) + (this.credit || 0) + (this.pnl || 0);
-  return equity - (this.marginUsed || 0);
+  // New positions reserve margin by deducting it from balanceOwn.
+  // Subtracting marginUsed again would double-count that reservation.
+  const balance = Number(this.balanceOwn) || 0;
+  const credit = Number(this.credit) || 0;
+  const pnl = Number(this.pnl) || 0;
+  return Math.max(balance + credit + pnl, 0);
 });
 
 export default mongoose.model("Wallet", WalletSchema);
