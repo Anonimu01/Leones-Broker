@@ -1836,6 +1836,17 @@ if (window.__LEONES_BOOTED__) {
       if (privateWrapper) privateWrapper.style.display = 'block';
 
       updatePrivateHeader(safeUser);
+
+      // En la vista privada, reutilizar el botón Cerrar sesión ya creado
+      // y retirar del encabezado público Abrir Cuenta / Iniciar Sesión.
+      const publicHeaderActions = document.getElementById('headerActions');
+      const privateHeaderActions = document.getElementById('privateHeaderActions');
+      const logoutButton = privateHeaderActions?.querySelector('button');
+      if (publicHeaderActions && logoutButton) {
+        publicHeaderActions.innerHTML = '';
+        publicHeaderActions.appendChild(logoutButton);
+      }
+
       applyAccountToUI(safeUser);
 
       const leftLogout = document.getElementById('btnLogoutLeft_full');
