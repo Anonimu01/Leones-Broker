@@ -443,6 +443,19 @@ function normalizePositionSymbol(body = {}) {
   return normalizeSymbol(raw);
 }
 
+const FX_CURRENCIES = new Set([
+  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
+  "SEK", "NOK", "DKK", "SGD", "HKD", "CNY", "CNH", "MXN",
+  "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "INR",
+  "KRW", "BRL", "AED", "SAR", "TWD", "MYR", "IDR", "PHP"
+]);
+
+function isForexCurrencyPair(symbolValue) {
+  const symbol = normalizeSymbol(symbolValue);
+  if (!/^[A-Z]{6}$/.test(symbol)) return false;
+  return FX_CURRENCIES.has(symbol.slice(0, 3)) && FX_CURRENCIES.has(symbol.slice(3, 6));
+}
+
 function getPositionContractSize(positionOrSymbol = {}) {
   const symbolValue = typeof positionOrSymbol === "string"
     ? positionOrSymbol
@@ -455,7 +468,7 @@ function getPositionContractSize(positionOrSymbol = {}) {
   const symbol = normalizeSymbol(symbolValue);
   if (symbol === "XAUUSD") return 100;
   if (symbol === "XAGUSD") return 5000;
-  if (/^[A-Z]{6}$/.test(symbol)) return 100000;
+  if (isForexCurrencyPair(symbol)) return 100000;
   return 1;
 }
 
@@ -473,7 +486,7 @@ function calculatePositionNotionalUsd(symbolValue, qtyValue, priceValue, contrac
     return qty * contractSize * price;
   }
 
-  if (/^[A-Z]{6}$/.test(symbol)) {
+  if (isForexCurrencyPair(symbol)) {
     const baseCurrency = symbol.slice(0, 3);
     const quoteCurrency = symbol.slice(3, 6);
     const baseUnits = qty * contractSize;
@@ -499,7 +512,7 @@ function convertQuotePnlToUsd(symbolValue, quotePnl, currentPrice) {
   const price = Number(currentPrice);
   if (!Number.isFinite(amount)) return null;
 
-  if (!/^[A-Z]{6}$/.test(symbol) || symbol === "XAUUSD" || symbol === "XAGUSD") {
+  if (!isForexCurrencyPair(symbol)) {
     return amount;
   }
 
