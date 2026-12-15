@@ -1179,7 +1179,10 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   const credit = Number(wallet.credit ?? 0) || 0;
 
   wallet.marginUsed = Math.max(marginUsedBefore - reservedMargin, 0);
-  wallet.balanceOwn = balanceBefore + reservedMargin + realizedPnl;
+  // El margen solo se devuelve si realmente se descontó al abrir esta posición.
+  // Las posiciones antiguas no deben recibir un segundo abono de margen.
+  const marginToReturn = position.marginDebited === true ? reservedMargin : 0;
+  wallet.balanceOwn = balanceBefore + marginToReturn + realizedPnl;
   wallet.balance = wallet.balanceOwn;
   wallet.equity = wallet.balanceOwn + wallet.marginUsed + credit;
   wallet.freeMargin = Math.max(wallet.balanceOwn + credit, 0);
@@ -2211,7 +2214,11 @@ app.post("/api/trade/open", async (req, res) => {
     // =========================
     // PRICE
     // =========================
+    // Priorizar la última cotización recibida del feed del servidor.
+    // Si el feed aún no tiene ese símbolo, conservar el precio enviado por el ticket.
+    const feedPrice = getCurrentPriceForSymbol(symbol);
     let price =
+      (Number.isFinite(feedPrice) && feedPrice > 0 ? feedPrice : null) ||
       Number(body.price) ||
       Number(body.entryPrice) ||
       getInternalPrice(symbol);
@@ -2387,6 +2394,15 @@ app.post("/api/trade/open", async (req, res) => {
 
     if (!position || !committedUser) {
       throw new Error("trade_transaction_not_committed");
+    }
+
+    // Suscribir también el símbolo de esta posición al feed del servidor para
+    // que cada nueva cotización actualice su P/L y el resumen de la cuenta.
+    try {
+      const polygonSymbol = toPolygonSymbol(symbol);
+      if (polygonSocket?.subscribe && polygonSymbol) polygonSocket.subscribe(polygonSymbol, "trades");
+    } catch (subscribeError) {
+      console.warn("No se pudo suscribir el símbolo de la posición:", subscribeError?.message || subscribeError);
     }
 
     const account = await safeBuildAccountForUser(committedUser);

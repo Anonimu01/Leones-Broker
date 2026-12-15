@@ -5957,7 +5957,11 @@ async function loadPositions() {
     const equity = firstNumber(account.equity, account.totalEquity, balance);
     const margin = firstNumber(account.marginUsed, account.margin, account.usedMargin);
     const free = firstNumber(account.freeMargin, account.availableBalance, balance);
-    const pnl = firstNumber(account.openPnl, account.unrealizedPnl, account.pnl, positionsPnl);
+    // Si ya llegaron posiciones, el total se calcula desde sus P/L individuales
+    // para que el resumen no conserve un openPnl anterior de la cuenta.
+    const pnl = openPositions.length > 0
+      ? positionsPnl
+      : firstNumber(account.openPnl, account.unrealizedPnl, account.pnl, positionsPnl);
     const reservedFromPositions = openPositions.reduce((total, position) => {
       const value = Number(position.marginReserved ?? position.reservedMargin ?? position.margin ?? 0);
       return total + (Number.isFinite(value) ? value : 0);
