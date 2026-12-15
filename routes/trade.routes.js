@@ -17,9 +17,9 @@ function normalizeSymbol(symbol = "") {
 // =========================
 // 🔥 OBTENER PRECIO REAL (FIX DEFINITIVO)
 // =========================
-function getLivePriceSafe(symbol) {
+function getLivePriceSafe(symbol, req) {
   try {
-    const store = global.priceHandler?.prices;
+    const store = req?.app?.locals?.priceHandler?.prices || global.priceHandler?.prices;
     if (!store) return null;
 
     const target = normalizeSymbol(symbol);
@@ -82,7 +82,7 @@ router.post("/open", authMiddleware, async (req, res) => {
 
     // 🔥 SI NO VIENE PRECIO → LIVE
     if (!Number.isFinite(price) || price <= 0) {
-      price = getLivePriceSafe(symbol);
+      price = getLivePriceSafe(symbol, req);
     }
 
     // 🔥 ÚLTIMO FALLBACK (CONTROLADO)
