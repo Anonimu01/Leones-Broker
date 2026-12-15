@@ -2323,7 +2323,7 @@ app.post("/api/trade/open", async (req, res) => {
         ), 0);
         const txFreeMargin = Math.max(cashBefore + creditNow + txOpenPnl - txLegacyMargin, 0);
 
-        if (requiredMargin > txFreeMargin || requiredMargin > cashBefore) {
+        if (requiredMargin > txFreeMargin + 1e-8 || requiredMargin > cashBefore + 1e-8) {
           const error = new Error("insufficient_margin");
           error.code = "insufficient_margin";
           error.availableBalance = txFreeMargin;
@@ -2331,7 +2331,7 @@ app.post("/api/trade/open", async (req, res) => {
           throw error;
         }
 
-        const cashAfter = Number((cashBefore - requiredMargin).toFixed(8));
+        const cashAfter = Math.max(0, Number((cashBefore - requiredMargin).toFixed(8)));
         const debitedMarginBefore = txOpenPositions.reduce((sum, openPosition) => (
           openPosition.marginDebited ? sum + (Number(openPosition.marginReserved) || 0) : sum
         ), 0);
