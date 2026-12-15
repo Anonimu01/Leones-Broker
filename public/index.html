@@ -7835,7 +7835,8 @@ function createFloatingTradesPanel() {
     });
 
     const data = await res.json();
-    const positions = data.positions || data || [];
+    const received = Array.isArray(data) ? data : (data.positions || data.data || data.items || []);
+    const positions = received.filter(p => p && ["OPEN", "open", "Open"].includes(String(p.status || "OPEN")));
 
     if (!positions.length) {
       list.innerHTML = "Sin operaciones";
@@ -7844,21 +7845,10 @@ function createFloatingTradesPanel() {
 
     list.innerHTML = positions.map(p => {
 
-      // 🔥 FIX REAL PRECIO
-      const price =
-        p.currentPrice ||
-        p.markPrice ||
-        p.lastPrice ||
-        p.price ||
-        p.entryPrice ||
-        0;
-
-      const entry = p.entryPrice || p.price || 0;
-
-      const qty = p.qty || p.quantity || p.amount || 1;
-
-      const pnl = ((price - entry) * qty) * (p.side === "sell" ? -1 : 1);
-
+      const price = Number(p.currentPrice ?? p.markPrice ?? p.lastPrice ?? p.price ?? p.entryPrice ?? 0);
+      const entry = Number(p.entryPrice ?? p.price ?? 0);
+      // El servidor calcula el P/L en USD con el tamaño de contrato y la conversión correspondiente.
+      const pnl = Number(p.unrealizedPnl ?? p.pnl ?? 0);
       const color = pnl >= 0 ? "#00ff88" : "#ff4d4d";
 
       return `
