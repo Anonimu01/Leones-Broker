@@ -1043,10 +1043,15 @@ async function loadAllPositionsForUser(userId) {
 }
 
 async function buildAccountForUser(userDoc) {
-  const wallet = await getWalletDocForUser(userDoc._id);
-  const openPositions = await loadOpenPositionsForUser(userDoc._id);
-  const allPositions = await loadAllPositionsForUser(userDoc._id);
-  const recentTransactions = await loadTransactionsForUser(userDoc._id, 20);
+  // These reads are independent and belong to the authenticated user.
+  // Run them together so the initial account response does not wait for
+  // four sequential MongoDB round trips.
+  const [wallet, openPositions, allPositions, recentTransactions] = await Promise.all([
+    getWalletDocForUser(userDoc._id),
+    loadOpenPositionsForUser(userDoc._id),
+    loadAllPositionsForUser(userDoc._id),
+    loadTransactionsForUser(userDoc._id, 20),
+  ]);
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
   const openPnl = (openPositions || []).reduce((sum, p) => {
