@@ -5423,6 +5423,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     state.activeSymbol = null;
     state.marketFilter = 'All';
     state.marketSearch = '';
+    state.visibleSymbolLimit = 80;
     state.lastChartSymbol = null;
     stopAutoRefresh();
     document.body.classList.remove('leones-menu-open');
@@ -7113,9 +7114,10 @@ function getLivePriceFallback() {
 ========================= */
 function getUser() {
   try {
-    return JSON.parse(localStorage.getItem("user")) || {};
+    return JSON.parse(localStorage.getItem("user") || "null") ||
+      safeParseJSON(localStorage.getItem(SESSION_KEY), {}) || {};
   } catch {
-    return {};
+    return safeParseJSON(localStorage.getItem(SESSION_KEY), {}) || {};
   }
 }
 
@@ -7282,6 +7284,16 @@ async function placeBrokerOrder(payload = {}) {
     ///////////////////////////////////////////////////////
 
     let price = Number(payload.price);
+
+    // Reutilizar la última cotización ya recibida para no añadir otro viaje HTTP al abrir.
+    if (!Number.isFinite(price) || price <= 0) {
+      const cachedPrice = Number(
+        TR.symbolPrices?.[symbol]?.price ??
+        currentQuote(symbol)?.price ??
+        window.__LEONES_TRADING__?.symbolPrices?.[symbol]?.price
+      );
+      if (Number.isFinite(cachedPrice) && cachedPrice > 0) price = cachedPrice;
+    }
 
     if (!Number.isFinite(price) || price <= 0) {
       price = await getPrice(symbol);
