@@ -1343,7 +1343,8 @@ app.get("/api/transactions/:userId", async (req, res) => {
     }
 
     const transactions = await Transaction.find({ user: authenticatedUser._id })
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     return res.json(transactions);
 
@@ -2566,7 +2567,8 @@ function getInternalPrice(symbol) {
   let current = internalPriceCache.get(symbol);
 
   // movimiento aleatorio natural
-  const movement = (Math.random() - 0.5) * (current * 0.01);
+  // Reducir la volatilidad interna: movimiento máximo aproximado de ±0.05% por actualización.
+  const movement = (Math.random() - 0.5) * (current * 0.001);
 
   current += movement;
 
