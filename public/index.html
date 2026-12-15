@@ -5901,7 +5901,8 @@ async function loadPositions() {
           }
 
           const liveQuote = storedPrice !== null && storedPrice !== undefined && Number(storedPrice) > 0;
-          const contractSize = Number(p.contractSize ?? (/^[A-Z]{6}$/.test(symbol) ? 100000 : 1));
+          const cleanSymbol = toPriceSymbol(symbol);
+          const contractSize = Number(p.contractSize ?? (cleanSymbol === 'XAUUSD' ? 100 : cleanSymbol === 'XAGUSD' ? 5000 : (/^[A-Z]{6}$/.test(cleanSymbol) ? 100000 : 1)));
           let pnlRaw = p.unrealizedPnl ?? p.pnl ?? p.realizedPnl ?? 0;
           if (liveQuote && qty > 0 && entryPrice > 0) {
             const multiplier = Number.isFinite(contractSize) && contractSize > 0 ? contractSize : 1;
@@ -5933,7 +5934,7 @@ async function loadPositions() {
             pnl,
             unrealizedPnl: pnl,
             notionalUsd: Number(p.notionalUsd ?? p.notional ?? NaN),
-            contractSize: Number(p.contractSize ?? (symbol === 'XAUUSD' ? 100 : symbol === 'XAGUSD' ? 5000 : (/^[A-Z]{6}$/.test(symbol) ? 100000 : 1))),
+            contractSize: Number(p.contractSize ?? (toPriceSymbol(symbol) === 'XAUUSD' ? 100 : toPriceSymbol(symbol) === 'XAGUSD' ? 5000 : (/^[A-Z]{6}$/.test(toPriceSymbol(symbol)) ? 100000 : 1))),
             marginReserved: Number(p.marginReserved ?? 0),
             leverage: Number(p.leverage ?? 1),
             status: String(p.status || "open").toLowerCase(),
