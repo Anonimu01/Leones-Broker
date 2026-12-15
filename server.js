@@ -823,15 +823,20 @@ async function getWalletDocForUser(userId) {
   let wallet = await Wallet.findOne({ user: userId }).catch(() => null);
 
   if (!wallet) {
+    const user = await User.findById(userId).select("balance balanceOwn credit leverageFactor").lean().catch(() => null);
+    const balanceOwn = Number(user?.balanceOwn ?? user?.balance ?? 0) || 0;
+    const credit = Number(user?.credit ?? 0) || 0;
+    const leverageFactor = Number(user?.leverageFactor ?? 1) || 1;
+
     wallet = await Wallet.create({
       user: userId,
-      balanceOwn: 0,
-      balance: 0,
-      credit: 0,
+      balanceOwn,
+      balance: balanceOwn,
+      credit,
       marginUsed: 0,
-      leverageFactor: 1,
-      equity: 0,
-      freeMargin: 0,
+      leverageFactor,
+      equity: balanceOwn + credit,
+      freeMargin: balanceOwn + credit,
       marginLevel: 0,
     });
   }
