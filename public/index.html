@@ -6546,10 +6546,9 @@ async function loadPositions() {
       renderSymbolDetails(meta);
       renderBottomPanels();
 
-      if (!state.lastChartSymbol || state.lastChartSymbol !== meta.tvSymbol) {
-        await openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
-      }
+      await openTradingView(meta, 'leones_ext2_tv_chart_container')
+        .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+      await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
 
       requestRealtimeForSymbol(meta);
     } else {
