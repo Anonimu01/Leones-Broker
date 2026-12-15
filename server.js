@@ -1563,9 +1563,12 @@ app.post("/api/withdraw/request", async (req, res) => {
 
     // Guardar el retiro en la colección Withdraw
     const withdraw = await Withdraw.create({
-      user: user._id,
+      userId: user._id,
       amount: numericAmount,
+      currency: "USD",
       status: "pending",
+      method: String(req.body?.method || "wallet").trim(),
+      walletAddress: String(req.body?.walletAddress || req.body?.address || "").trim(),
       note: note || "",
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -1593,6 +1596,18 @@ app.post("/api/documents/upload", async (req, res) => {
 
     if (!documentUrl || typeof documentUrl !== "string") {
       return res.status(400).json({ ok: false, error: "documentUrl_required" });
+    }
+
+    // Este endpoint legacy no debe permitir reclamar archivos locales de otro cliente.
+    let parsedDocumentUrl;
+    try { parsedDocumentUrl = new URL(documentUrl); } catch { parsedDocumentUrl = null; }
+    if (!parsedDocumentUrl || parsedDocumentUrl.protocol !== "https:" ||
+        parsedDocumentUrl.username || parsedDocumentUrl.password) {
+      return res.status(400).json({
+        ok: false,
+        error: "invalid_document_url",
+        message: "Para subir un archivo privado utiliza el endpoint de carga de documentos."
+      });
     }
 
     const doc = await Document.create({
