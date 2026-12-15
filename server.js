@@ -62,7 +62,7 @@ mongoose.connection.on("connected", () => {
   try {
     const intervalMs = Number(process.env.RISK_JOB_INTERVAL_MS) || 30000;
     const alertThreshold = Number(process.env.RISK_ALERT_THRESHOLD) || 30;
-    const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 15;
+    const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
     if (typeof stopFn === "function") global.stopRiskWatcher = stopFn;
     console.log(`🛡️ Risk watcher iniciado (interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%)`);
@@ -2588,37 +2588,10 @@ function safeStorePrice(symbol, price, rawData = null) {
   return true;
 }
 
-async function fetchPolygonLastPrice(symbol) {
-  try {
-    const clean = normalizeSymbol(symbol);
-    if (!clean || !process.env.POLYGON_API_KEY) return null;
-    const polygonSymbol = toPolygonSymbol(clean);
-    if (!polygonSymbol) {
-      console.warn("❌ INVALID POLYGON SYMBOL:", clean);
-      return null;
-    }
-
-    const url = `https://api.polygon.io/v2/last/trade/${encodeURIComponent(polygonSymbol)}?apiKey=${encodeURIComponent(process.env.POLYGON_API_KEY)}`;
-    console.log("🌍 FETCH FALLBACK:", polygonSymbol);
-
-    try {
-      const response = await fetch(url);
-      const data = await response.json();
-      console.log("🌍 FALLBACK RESPONSE:", JSON.stringify(data, null, 2));
-      const price = extractQuotePrice(data);
-      if (price && Number.isFinite(price) && price > 0) {
-        return { price, raw: data, symbol: clean, polygonSymbol };
-      }
-    } catch (e) {
-      console.warn("⚠️ Polygon fallback attempt failed:", e?.message || e);
-    }
-
-    console.warn("❌ FALLBACK PRICE INVALID:", clean);
-    return null;
-  } catch (err) {
-    console.warn("❌ fetchPolygonLastPrice error:", err?.message || err);
-    return null;
-  }
+async function fetchPolygonLastPrice() {
+  // La plataforma no depende de Polygon: si el feed del gráfico no aporta
+  // una cotización, se conserva el último precio disponible sin inventar otro.
+  return null;
 }
 
 async function safeAutoSubscribeDefaults() {
@@ -2739,73 +2712,8 @@ io.on("connection", (socket) => {
    POLYGON SOCKET
    ====================================================== */
 
-try {
-  if (!process.env.POLYGON_API_KEY) {
-    console.warn("⚠️ POLYGON_API_KEY no definido — realtime limitado");
-  } else {
-    polygonSocket = new PolygonSocket({
-      apiKey: process.env.POLYGON_API_KEY,
-      onPrice: async (data) => {
-        try {
-          console.log("📊 PRICE RAW:", JSON.stringify(data, null, 2));
-          const symbol = extractSymbol(data);
-          let finalPrice = extractPrice(data);
-          console.log("🔥 EXTRACTED PRICE:", finalPrice);
-          if (!symbol) {
-            console.warn("❌ SYMBOL INVALID:", data);
-            return;
-          }
-          if (!finalPrice || !Number.isFinite(finalPrice) || finalPrice <= 0) {
-            try {
-              console.warn("⚠️ SOCKET PRICE INVALID -> FETCH FALLBACK:", symbol);
-              const fallback = await fetchPolygonLastPrice(symbol);
-              finalPrice = fallback?.price || null;
-              if (finalPrice && Number.isFinite(finalPrice) && finalPrice > 0) {
-                safeStorePrice(symbol, finalPrice, fallback.raw);
-                console.log("✅ STORE UPDATED FALLBACK:", symbol, finalPrice);
-              }
-            } catch (fallbackErr) {
-              console.warn("❌ FALLBACK FETCH ERROR:", fallbackErr?.message || fallbackErr);
-            }
-          }
-          if (!finalPrice || !Number.isFinite(finalPrice) || finalPrice <= 0) {
-            console.warn("❌ FINAL PRICE INVALID:", symbol, finalPrice);
-            return;
-          }
-          safeStorePrice(symbol, Number(finalPrice), data);
-          console.log("✅ STORE UPDATED:", symbol, finalPrice);
-          if (priceHandler?.handle) {
-            try { priceHandler.handle({ ...data, symbol, price: Number(finalPrice) }); } catch (handlerErr) { console.warn("priceHandler.handle error:", handlerErr?.message || handlerErr); }
-          }
-          if (typeof updatePriceStore === "function") {
-            try { updatePriceStore(symbol, Number(finalPrice)); } catch (storeErr) { console.warn("updatePriceStore error:", storeErr?.message || storeErr); }
-          }
-          scheduleLivePnLSync(symbol);
-        } catch (err) {
-          console.warn("onPrice handler error:", err?.message || err);
-        }
-      },
-      onOpen: async () => {
-        console.log("✅ PolygonSocket abierto");
-        try { await safeAutoSubscribeDefaults(); } catch (err) { console.warn("❌ AUTO SUBSCRIBE FAILED:", err?.message || err); }
-      },
-      onClose: () => { console.log("❌ PolygonSocket cerrado"); },
-      onError: (err) => { console.error("❌ PolygonSocket error:", err?.message || err); },
-    });
-
-    const maybe = polygonSocket.connect();
-    if (maybe && typeof maybe.then === "function") {
-      maybe.catch((err) => {
-        console.warn("❌ PolygonSocket.connect() rejected:", err?.message || err);
-        polygonSocket = null;
-      });
-    }
-    console.log("🔌 Intentando conectar PolygonSocket...");
-  }
-} catch (err) {
-  console.error("❌ Error inicializando PolygonSocket:", err?.message || err);
-  polygonSocket = null;
-}
+// La fuente de cotizaciones es el feed ya disponible en la plataforma y el gráfico.
+polygonSocket = null;
 
 /* ======================================================
    STATIC
