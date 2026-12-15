@@ -2384,9 +2384,22 @@ if (window.__LEONES_BOOTED__) {
   /* ===========================
      Account sync
   =========================== */
+  function isSameAuthenticatedSession(requestToken, requestUserId) {
+    if (!requestToken || getSavedToken() !== requestToken) return false;
+    let currentUser = {};
+    try {
+      currentUser = JSON.parse(localStorage.getItem('BROKERPRO_SESSION_USER') || '{}');
+    } catch {}
+    const currentUserId = String(currentUser._id || currentUser.id || currentUser.userId || '').trim();
+    return !requestUserId || currentUserId === requestUserId;
+  }
+
   async function loadAccount() {
     try {
-      if (!getSavedToken()) return null;
+      const requestToken = getSavedToken();
+      if (!requestToken) return null;
+      const requestUser = safeParseJSON(localStorage.getItem('BROKERPRO_SESSION_USER') || null, {}) || {};
+      const requestUserId = String(requestUser._id || requestUser.id || requestUser.userId || '').trim();
 
       const endpoints = ['/wallet/me', '/account/profile', '/account/balance', '/me', '/profile'];
       let data = null;
@@ -2398,7 +2411,7 @@ if (window.__LEONES_BOOTED__) {
         } catch (e) {}
       }
 
-      if (!data) return null;
+      if (!data || !isSameAuthenticatedSession(requestToken, requestUserId)) return null;
 
       const account = data.account || data.data?.account || data.data || data.user || data;
       applyAccountToUI(account);
@@ -2413,7 +2426,10 @@ if (window.__LEONES_BOOTED__) {
 
   async function fetchPositions() {
     try {
-      if (!getSavedToken()) return null;
+      const requestToken = getSavedToken();
+      if (!requestToken) return null;
+      const requestUser = safeParseJSON(localStorage.getItem('BROKERPRO_SESSION_USER') || null, {}) || {};
+      const requestUserId = String(requestUser._id || requestUser.id || requestUser.userId || '').trim();
 
       const endpoints = ['/positions', '/trade/positions', '/api/positions', '/api/trade/positions'];
       let res = null;
@@ -2425,7 +2441,7 @@ if (window.__LEONES_BOOTED__) {
         } catch (e) {}
       }
 
-      if (!res) return null;
+      if (!res || !isSameAuthenticatedSession(requestToken, requestUserId)) return null;
 
       const rows = Array.isArray(res) ? res : (res.positions || res.data || []);
       NS.state = NS.state || {};
@@ -5402,6 +5418,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     // Eliminar cualquier dato privado que hubiera quedado en memoria del cliente anterior.
     window.__LEONES_ACCOUNT = null;
     TR.positions = [];
+    TR.account = null;
+    TR.wallet = null;
     TR._closingPositionIds = new Set();
     OPEN_TRADES = [];
     ACCOUNT = {
@@ -5414,6 +5432,11 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     LAST_AMOUNT = null;
     if (window.__LEONES_BROKER_EXT2) {
       window.__LEONES_BROKER_EXT2.positions = [];
+    }
+    if (window.__LEONES_TRADING__) {
+      window.__LEONES_TRADING__.positions = [];
+      window.__LEONES_TRADING__.account = null;
+      window.__LEONES_TRADING__.wallet = null;
     }
 
     const privateTextIds = [
@@ -5440,6 +5463,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         if (node) node.innerHTML = '';
       });
 
+    const historyBody = document.getElementById('historyRows');
+    if (historyBody) historyBody.innerHTML = '';
     const transactionsBody = document.querySelector('#transactionsTable tbody, #transactions tbody, #transactionHistory tbody');
     if (transactionsBody) transactionsBody.innerHTML = '';
 
@@ -5637,13 +5662,19 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
 
       ['account_update', 'wallet_update', 'balance_update']
         .forEach(evt => socket.on(evt, (payload) => {
+          const eventUserId = String(payload?.userId || '');
+          if (!eventUserId || eventUserId !== String(state.activeUserId || '')) return;
           const account = extractAccountSource(payload);
           renderBottomPanels();
           syncAccountView(account);
         }));
 
       ['positions_update', 'position_update', 'orders_update']
-        .forEach(evt => socket.on(evt, () => loadPositions().catch(() => {})));
+        .forEach(evt => socket.on(evt, (payload) => {
+          const eventUserId = String(payload?.userId || '');
+          if (!eventUserId || eventUserId !== String(state.activeUserId || '')) return;
+          loadPositions().catch(() => {});
+        }));
 
       ['order_filled', 'order_opened', 'order_closed', 'trade_opened', 'trade_closed']
         .forEach(evt => socket.on(evt, () => {
@@ -5940,11 +5971,21 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   }
 
   async function loadAccount() {
+    const requestToken = getToken();
+    if (!requestToken) return null;
+    const requestUser = getUser() || {};
+    const requestUserId = String(requestUser._id || requestUser.id || requestUser.userId || '').trim();
+    const isStillSameSession = () => {
+      const currentUser = getUser() || {};
+      const currentUserId = String(currentUser._id || currentUser.id || currentUser.userId || '').trim();
+      return getToken() === requestToken && (!requestUserId || currentUserId === requestUserId);
+    };
+
     const endpoints = ['/account', '/me', '/profile', '/api/account', '/api/me', '/api/profile'];
     for (const ep of endpoints) {
       try {
         const res = await apiFetch(ep).catch(() => null);
-        if (!res) continue;
+        if (!res || !isStillSameSession()) continue;
         const account = extractAccountSource(res);
         syncAccountView(account);
         renderBottomPanels();
@@ -5956,6 +5997,16 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
   }
 
 async function loadPositions() {
+  const requestToken = getToken();
+  if (!requestToken) return null;
+  const requestUser = getUser() || {};
+  const requestUserId = String(requestUser._id || requestUser.id || requestUser.userId || '').trim();
+  const isStillSameSession = () => {
+    const currentUser = getUser() || {};
+    const currentUserId = String(currentUser._id || currentUser.id || currentUser.userId || '').trim();
+    return getToken() === requestToken && (!requestUserId || currentUserId === requestUserId);
+  };
+
   const endpoints = [
     '/positions',
     '/trade/positions',
@@ -5966,7 +6017,7 @@ async function loadPositions() {
   for (const ep of endpoints) {
     try {
       const res = await apiFetch(ep).catch(() => null);
-      if (!res) continue;
+      if (!res || !isStillSameSession()) continue;
 
       let list = [];
 
@@ -8084,8 +8135,10 @@ async function loadHistoryPanel() {
 
   const user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}");
   const userId = user._id || user.id;
+  const requestToken = localStorage.getItem("token") || "";
+  const sessionKey = "BROKERPRO_SESSION_USER";
 
-  if (!userId) {
+  if (!userId || !requestToken) {
     console.warn("❌ userId inválido");
     tbody.innerHTML = `
       <tr><td colspan="6" class="muted">No hay sesión activa</td></tr>
@@ -8101,6 +8154,9 @@ async function loadHistoryPanel() {
     });
 
     const data = await res.json();
+    const currentUser = JSON.parse(localStorage.getItem(sessionKey) || "{}");
+    const currentUserId = String(currentUser._id || currentUser.id || "");
+    if ((localStorage.getItem("token") || "") !== requestToken || currentUserId !== String(userId)) return;
 
     if (!Array.isArray(data) || data.length === 0) {
       tbody.innerHTML = `
