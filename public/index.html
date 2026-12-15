@@ -5583,6 +5583,26 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       price: Number.isFinite(priceVal) && priceVal > 0 ? priceVal : undefined
     };
 
+    // Priorizar el endpoint propio: envía marginAmountUsd explícito y evita
+    // que una implementación antigua de NS.placeOrder convierta el monto en qty.
+    if (typeof window.placeBrokerOrder === 'function') {
+      const res = await window.placeBrokerOrder(payload);
+      if (!res || res.ok !== true) {
+        const serverMessage =
+          res?.data?.message ||
+          res?.data?.msg ||
+          res?.message ||
+          res?.data?.error ||
+          res?.error;
+        throw new Error(serverMessage || 'El servidor no confirmó la apertura de la operación');
+      }
+      const account = extractAccountSource(res || {});
+      if (account && Object.keys(account).length) syncAccountView(account);
+      await requestBackendRefresh().catch(() => {});
+      return res;
+    }
+
+    // Compatibilidad solo cuando el flujo propio aún no está disponible.
     if (typeof NS.placeOrder === 'function') {
       const res = await NS.placeOrder({
         symbol: meta.symbol,
@@ -5595,14 +5615,9 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
         orderType,
         price: Number.isFinite(priceVal) && priceVal > 0 ? priceVal : undefined
       });
-      const account = extractAccountSource(res || {});
-      if (account && Object.keys(account).length) syncAccountView(account);
-      await requestBackendRefresh().catch(() => {});
-      return res;
-    }
-
-    if (typeof window.placeBrokerOrder === 'function') {
-      const res = await window.placeBrokerOrder(payload);
+      if (!res || res.ok === false || res.success === false) {
+        throw new Error(res?.message || res?.error || 'La ruta de órdenes alternativa no confirmó la apertura');
+      }
       const account = extractAccountSource(res || {});
       if (account && Object.keys(account).length) syncAccountView(account);
       await requestBackendRefresh().catch(() => {});
