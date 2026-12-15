@@ -299,7 +299,7 @@ function getInternalMarketConfig(symbol) {
   const isMetal = /^(XAU|XAG)/.test(clean);
   const isForex = /^[A-Z]{6}$/.test(clean) && !isCrypto && !isMetal;
   const isJpy = isForex && clean.endsWith("JPY");
-  const basePrice = basePrices[clean] ?? (isForex ? (isJpy ? 150 : 1) : 100);
+  const basePrice = basePrices[clean] ?? (isForex ? (isJpy ? 150 : 1) : 1);
   const decimals = isJpy ? 3 : isForex ? 5 : basePrice >= 1000 ? 2 : 4;
   const spread = isJpy ? 0.004 : isForex ? 0.00004 : isMetal ? 0.04 : isCrypto ? Math.max(basePrice * 0.0002, 0.01) : Math.max(basePrice * 0.0001, 0.001);
   const step = isJpy ? 0.006 : isForex ? 0.00008 : isMetal ? 0.20 : isCrypto ? Math.max(basePrice * 0.0008, 0.01) : Math.max(basePrice * 0.0005, 0.001);
@@ -2558,8 +2558,8 @@ function createInitialPrice(symbol = "") {
   if (s.includes("AAPL")) return 180 + Math.random() * 20;
   if (s.includes("TSLA")) return 200 + Math.random() * 50;
 
-  // cualquier símbolo desconocido
-  return 50 + Math.random() * 500;
+  // Respaldo pequeño para símbolos no reconocidos; no representa una cotización real.
+  return 0.50 + Math.random() * 4.50;
 }
 
 function getInternalPrice(symbol) {
@@ -2612,7 +2612,7 @@ app.get("/api/price", async (req, res) => {
     return res.json({
       ok: true,
       symbol: "FALLBACK",
-      price: 100
+      price: 1.00
     });
   }
 });
