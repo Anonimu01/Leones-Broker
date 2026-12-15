@@ -6080,16 +6080,10 @@ async function loadPositionsInternal() {
     }
   }
 
-  async function requestRealtimeForSymbol(meta = null) {
-    try {
-      const socket = window.__LEONES_SOCKET__?.socket || null;
-      if (!socket || typeof socket.emit !== 'function' || !socket.connected) return;
-      const resolved = meta || getActiveSymbolMeta();
-      if (!resolved) return;
-      socket.emit('subscribe', { symbol: resolved.symbol, kind: 'trades' });
-    } catch (e) {
-      warn('requestRealtimeForSymbol', e);
-    }
+  function requestRealtimeForSymbol(meta = null) {
+    // El backend actual emite las cotizaciones globalmente; no tiene suscripción por símbolo activa.
+    // Evitar enviar eventos subscribe que terminan en avisos porque polygonSocket permanece null.
+    return;
   }
 
   function updateOverviewSummary() {
