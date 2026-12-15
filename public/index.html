@@ -6373,14 +6373,24 @@ async function loadPositions() {
 
         if (action === 'buy') {
           ev.preventDefault();
-          await placeOrder('buy').catch(e => setMessage(e?.message || 'No se pudo comprar', 'error'));
+          ev.stopImmediatePropagation();
+          const orderResult = await placeOrder('buy');
+          if (!orderResult || orderResult.ok !== true) {
+            const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
+            setMessage(detail || 'No se pudo comprar', 'error');
+          }
           await requestBackendRefresh().catch(() => {});
           return;
         }
 
         if (action === 'sell') {
           ev.preventDefault();
-          await placeOrder('sell').catch(e => setMessage(e?.message || 'No se pudo vender', 'error'));
+          ev.stopImmediatePropagation();
+          const orderResult = await placeOrder('sell');
+          if (!orderResult || orderResult.ok !== true) {
+            const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
+            setMessage(detail || 'No se pudo vender', 'error');
+          }
           await requestBackendRefresh().catch(() => {});
           return;
         }
