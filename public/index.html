@@ -4169,8 +4169,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         align-items:start;
       }
 
-      #${ROOT_ID} #tv_chart_container,
-      #${ROOT_ID} #tv_chart_container_bottom{
+      #${ROOT_ID} #leones_ext2_tv_chart_container,
+      #${ROOT_ID} #leones_ext2_tv_chart_container_bottom{
         width:100%;
         min-height:440px;
         height:clamp(460px, 68vh, 820px);
@@ -4293,8 +4293,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         #${ROOT_ID} #brokerColumns{
           grid-template-columns:1fr;
         }
-        #${ROOT_ID} #tv_chart_container,
-        #${ROOT_ID} #tv_chart_container_bottom{
+        #${ROOT_ID} #leones_ext2_tv_chart_container,
+        #${ROOT_ID} #leones_ext2_tv_chart_container_bottom{
           min-height:360px;
           height:58vh;
         }
@@ -4944,7 +4944,7 @@ function initChart(widget) {
     console.warn("initChart error:", e);
   }
 }
-async function openTradingView(meta, containerId = 'tv_chart_container') {
+async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_container') {
   const resolved = meta || getActiveSymbolMeta();
   if (!resolved) throw new Error('No hay símbolos reales para graficar');
 
@@ -5023,8 +5023,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
     renderBottomPanels();
 
     if (openChart) {
-      openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
-      openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
+      openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
+      openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
     }
   }
 
@@ -5946,7 +5946,7 @@ async function loadPositions() {
             </div>
             <button class="btn glow" data-action="open-chart-bottom">Abrir gráfico</button>
           </div>
-          <div id="tv_chart_container_bottom"></div>
+          <div id="leones_ext2_tv_chart_container_bottom"></div>
 
           <div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);">
             <div style="font-weight:900;margin-bottom:10px;">Ticket de orden</div>
@@ -6120,7 +6120,7 @@ async function loadPositions() {
         </div>
         <button class="btn glow" data-action="open-chart">Abrir gráfico</button>
       </div>
-      <div id="tv_chart_container"></div>
+      <div id="leones_ext2_tv_chart_container"></div>
     `;
     left.appendChild(chart);
 
@@ -6298,14 +6298,14 @@ async function loadPositions() {
         if (action === 'open-chart') {
           ev.preventDefault();
           const meta = getActiveSymbolMeta();
-          if (meta) await openTradingView(meta, 'tv_chart_container');
+          if (meta) await openTradingView(meta, 'leones_ext2_tv_chart_container');
           return;
         }
 
         if (action === 'open-chart-bottom') {
           ev.preventDefault();
           const meta = getActiveSymbolMeta();
-          if (meta) await openTradingView(meta, 'tv_chart_container_bottom');
+          if (meta) await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom');
           return;
         }
 
@@ -6483,8 +6483,8 @@ async function loadPositions() {
       renderBottomPanels();
 
       if (!state.lastChartSymbol || state.lastChartSymbol !== meta.tvSymbol) {
-        await openTradingView(meta, 'tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'tv_chart_container_bottom').catch(() => {});
+        await openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
       }
 
       requestRealtimeForSymbol(meta);
