@@ -31,6 +31,28 @@ function normalizeSide(value) {
   return side === "SELL" ? "SELL" : "BUY";
 }
 
+const FX_CURRENCIES = new Set(["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD","SEK","NOK","DKK","SGD","HKD","CNY","CNH","MXN","ZAR","TRY","PLN","CZK","HUF","ILS","THB","INR","KRW","BRL","AED","SAR","TWD","MYR","IDR","PHP"]);
+function isForexPair(symbol) {
+  const clean = normalizeSymbol(symbol);
+  return /^[A-Z]{6}$/.test(clean) && FX_CURRENCIES.has(clean.slice(0, 3)) && FX_CURRENCIES.has(clean.slice(3, 6));
+}
+function convertQuotePnlToUsd(symbol, quotePnl, currentPrice) {
+  const clean = normalizeSymbol(symbol);
+  const amount = Number(quotePnl);
+  const px = Number(currentPrice);
+  if (!Number.isFinite(amount)) return null;
+  if (!isForexPair(clean)) return amount;
+  const base = clean.slice(0, 3);
+  const quote = clean.slice(3, 6);
+  if (quote === "USD") return amount;
+  if (base === "USD" && px > 0) return amount / px;
+  const quoteUsd = getMarketPrice(`${quote}USD`);
+  if (Number.isFinite(quoteUsd) && quoteUsd > 0) return amount * quoteUsd;
+  const usdQuote = getMarketPrice(`USD${quote}`);
+  if (Number.isFinite(usdQuote) && usdQuote > 0) return amount / usdQuote;
+  return null;
+}
+
 // =======================
 // 🔥 GLOBAL PRICE CACHE (CRÍTICO)
 // =======================
@@ -247,12 +269,14 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
     const contractSize = Number(position.contractSize) > 0
       ? Number(position.contractSize)
       : (/^[A-Z]{6}$/.test(normalizeSymbol(position.symbol)) ? 100000 : 1);
-    const pnl = computePnl({
+    const quotePnl = computePnl({
       side: position.side,
       entryPrice: position.entryPrice,
       exitPrice: exit,
       qty: Number(position.qty) * contractSize,
     });
+    const pnl = convertQuotePnlToUsd(position.symbol, quotePnl, exit);
+    if (!Number.isFinite(pnl)) throw new Error("usd_conversion_unavailable");
 
     const wallet = await getOrCreateWallet(userId, session);
 
@@ -307,12 +331,14 @@ export const updateLivePrice = async ({ symbol, price }) => {
       const contractSize = Number(p.contractSize) > 0
         ? Number(p.contractSize)
         : (/^[A-Z]{6}$/.test(normalizeSymbol(p.symbol)) ? 100000 : 1);
-      const pnl = computePnl({
+      const quotePnl = computePnl({
         side: p.side,
         entryPrice: p.entryPrice,
         exitPrice: live,
         qty: Number(p.qty) * contractSize,
       });
+      const pnl = convertQuotePnlToUsd(p.symbol, quotePnl, live);
+      if (!Number.isFinite(pnl)) continue;
       p.currentPrice = live;
       p.pnl = pnl;
       p.unrealizedPnl = pnl;
