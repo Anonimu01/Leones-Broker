@@ -37,12 +37,14 @@ export const getMyWallet = async (req, res) => {
       });
     }
 
-    // Separar el P/L flotante de las operaciones abiertas del resultado realizado.
-    const positions = await Position.find({
-      user: userId,
-      status: { $in: ["OPEN", "open", "Open"] },
-    }).lean();
-    const allPositions = await Position.find({ user: userId }).lean();
+    // Consultar las posiciones propias y el historial en paralelo.
+    const [positions, allPositions] = await Promise.all([
+      Position.find({
+        user: userId,
+        status: { $in: ["OPEN", "open", "Open"] },
+      }).lean(),
+      Position.find({ user: userId }).lean(),
+    ]);
     // If there are no open positions, there is no floating P/L to calculate.
     const unreal = positions.length ? computeUnrealizedFromPositions(positions) : 0;
     const floatingProfit = positions.length ? Number(positions.reduce((sum, p) => {
