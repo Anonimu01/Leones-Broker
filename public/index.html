@@ -2322,12 +2322,9 @@ if (window.__LEONES_BOOTED__) {
           }
 
           saveSession(getSavedToken(), user);
+          // showPrivateFull inicia el panel y conecta el socket con el token actual.
+          // Evitar forzar una segunda conexión y duplicar la carga de datos.
           showPrivateFull(user);
-          initSocket(true);
-
-          if (typeof window.startBrokerUI === 'function') {
-            try { window.startBrokerUI({ user }); } catch (e) {}
-          }
 
           dispatchEvent(new CustomEvent('leones:loggedIn', { detail: user }));
         } catch (e) {
