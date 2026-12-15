@@ -4800,9 +4800,12 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       : list.map((p, idx) => {
           const symbol = p.symbol || p.s || '--';
           const side = p.side || p.direction || '--';
-          const size = p.notional ?? p.size ?? p.quantity ?? p.qty ?? p.amount ?? null;
+          const size = p.notionalUsd ?? p.notional ?? p.size ?? p.quantity ?? p.qty ?? p.amount ?? null;
           const entry = p.entryPrice ?? p.price ?? p.avgPrice ?? null;
           const pnl = p.unrealizedPnl ?? p.pnl ?? p.profitLoss ?? null;
+          const pnlNumber = pnl === null || pnl === undefined || pnl === '' ? NaN : Number(pnl);
+          const pnlColor = Number.isFinite(pnlNumber) ? (pnlNumber >= 0 ? '#00d68f' : '#ff5b6b') : '#c7c7c7';
+          const pnlDisplay = Number.isFinite(pnlNumber) ? formatMoney(pnlNumber, DEFAULT_CURRENCY) : '--';
           const pid = p.id || p._id || p.positionId || p.tradeId || idx;
           const status = String(p.status || p.state || p.positionStatus || (String(p.closedAt || p.closed_at || '').length ? 'closed' : 'open')).toLowerCase();
           const closed = status.includes('close') || status === 'closed';
@@ -4822,9 +4825,9 @@ if (DEFAULT_SYMBOLS.length !== 400) {
                 }
               </div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;font-size:12px;opacity:.92;">
-                <div>Size: ${size === null || size === undefined || size === '' ? '--' : formatNumber(size)}</div>
+                <div>Size USD: ${size === null || size === undefined || size === '' ? '--' : formatMoney(Number(size), DEFAULT_CURRENCY)}</div>
                 <div>Entry: ${entry === null || entry === undefined || entry === '' ? '--' : formatNumber(entry)}</div>
-                <div>PnL: ${pnl === null || pnl === undefined || pnl === '' ? '--' : formatNumber(pnl, 2)}</div>
+                <div style="font-weight:900;color:${pnlColor};">P/L: ${pnlDisplay}</div>
               </div>
             </div>
           `;
@@ -5554,23 +5557,12 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       throw new Error('Debes colocar un precio para este tipo de orden');
     }
 
-    const balance = Number(ACCOUNT.balance || state.account?.balance || state.account?.bal || state.account?.walletBalance || state.account?.funds || NaN);
-    const operatingPower = isFinite(balance) ? calcOperatingPower(balance, lev) : NaN;
-    const marginInfo = calculateMargin(size, lev, currentQuote(meta.symbol)?.price ?? TR.symbolPrices?.[meta.symbol]?.price ?? 0);
-
-    if (isFinite(operatingPower) && operatingPower > 0 && size > operatingPower) {
-      throw new Error('No hay capacidad operativa suficiente para esta operación');
-    }
-
-    if (isFinite(balance) && balance > 0 && marginInfo.requiredMargin > balance) {
-      throw new Error('Margen insuficiente para esta operación');
-    }
-
     const payload = {
       symbol: meta.symbol,
       tvSymbol: meta.tvSymbol || meta.symbol,
       side,
       positionSize: size,
+      notionalUsd: size,
       notional: size,
       leverage: lev,
       type: orderType,
@@ -5580,8 +5572,12 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
 
     if (typeof NS.placeOrder === 'function') {
       const res = await NS.placeOrder({
+        symbol: meta.symbol,
+        tvSymbol: meta.tvSymbol || meta.symbol,
         side,
         positionSize: size,
+        notionalUsd: size,
+        notional: size,
         leverage: lev,
         type: orderType,
         orderType,
@@ -5727,10 +5723,10 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
 
 async function loadPositions() {
   const endpoints = [
-    '/positions',
-    '/trade/positions',
     '/api/positions',
-    '/api/trade/positions'
+    '/api/trade/positions',
+    '/positions',
+    '/trade/positions'
   ];
 
   for (const ep of endpoints) {
@@ -5789,8 +5785,8 @@ async function loadPositions() {
           }
 
           const pnlRaw =
-            p.pnl ??
             p.unrealizedPnl ??
+            p.pnl ??
             p.realizedPnl ??
             (qty && entryPrice && currentPrice
               ? ((currentPrice - entryPrice) * qty * (side === "SELL" ? -1 : 1))
@@ -5806,6 +5802,11 @@ async function loadPositions() {
             entryPrice,
             currentPrice,
             pnl,
+            unrealizedPnl: pnl,
+            notionalUsd: Number(p.notionalUsd ?? p.notional ?? NaN),
+            contractSize: Number(p.contractSize ?? 1),
+            marginReserved: Number(p.marginReserved ?? 0),
+            leverage: Number(p.leverage ?? 1),
             status: String(p.status || "open").toLowerCase(),
             raw: p
           };
@@ -6963,10 +6964,15 @@ async function placeBrokerOrder(payload = {}) {
     // FIX CRÍTICO: QTY VALIDADO SIN ROMPER FLUJO
     ///////////////////////////////////////////////////////
 
+    const requestedNotionalUsd = Number(
+      payload.positionSize ?? payload.notionalUsd ?? payload.notional ?? payload.amountUsd
+    );
+    const usesUsdNotional = Number.isFinite(requestedNotionalUsd) && requestedNotionalUsd > 0;
     let amount = Number(payload.qty);
 
-    // fallback seguro (no rompe nada existente)
-    if (!Number.isFinite(amount) || amount <= 0) {
+    // Las órdenes nuevas envían el tamaño nominal en USD. Solo el flujo
+    // antiguo que trae qty explícito continúa enviando unidades directamente.
+    if (!usesUsdNotional && (!Number.isFinite(amount) || amount <= 0)) {
       console.warn("⚠️ INVALID QTY FALLBACK:", payload.qty);
       amount = 0;
     }
@@ -7009,10 +7015,14 @@ async function placeBrokerOrder(payload = {}) {
       symbol,
       side,
       type: "market",
-
-      // FIX aplicado aquí sin cambiar estructura
-      qty: amount,
-
+      ...(usesUsdNotional
+        ? {
+            positionSize: requestedNotionalUsd,
+            notionalUsd: requestedNotionalUsd,
+            notional: requestedNotionalUsd,
+          }
+        : { qty: amount }),
+      leverage: Number(payload.leverage) > 0 ? Number(payload.leverage) : undefined,
       price,
       entryPrice: price,
       currentPrice: price,
