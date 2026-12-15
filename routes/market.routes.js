@@ -64,7 +64,7 @@ export default function marketRoutesFactory(deps = {}) {
 
   const priceHandler = deps.priceHandler || global.priceHandler;
 
-  const SAFE_FALLBACK = true;
+  const SAFE_FALLBACK = false;
 
   function getStore() {
     const raw = priceHandler?.prices;
@@ -159,8 +159,8 @@ export default function marketRoutesFactory(deps = {}) {
         price = findPrice(symbol);
       }
 
-      if (!price && SAFE_FALLBACK) {
-        price = fallbackPrice();
+      if (!Number.isFinite(price) || price <= 0) {
+        return res.status(404).json({ ok: false, error: "price_not_available", symbol });
       }
 
       await updateLivePrice({ symbol, price });
