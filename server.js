@@ -61,8 +61,8 @@ mongoose.connection.on("connected", () => {
   console.log("✅ MongoDB conectado. DB:", mongoose.connection.name);
   try {
     const intervalMs = Number(process.env.RISK_JOB_INTERVAL_MS) || 30000;
-    const alertThreshold = Number(process.env.RISK_ALERT_THRESHOLD) || 30;
-    const closeThreshold = Number(process.env.RISK_CLOSE_THRESHOLD) || 10;
+    const alertThreshold = 30;
+    const closeThreshold = 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
     if (typeof stopFn === "function") global.stopRiskWatcher = stopFn;
     console.log(`🛡️ Risk watcher iniciado (interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%)`);
