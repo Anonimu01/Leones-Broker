@@ -5393,10 +5393,48 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     state.quotes = [];
     state.positions = [];
     state.account = null;
+    state.activeUserId = null;
     state.activeSymbol = null;
     state.marketFilter = 'All';
     state.marketSearch = '';
     state.lastChartSymbol = null;
+
+    // Eliminar cualquier dato privado que hubiera quedado en memoria del cliente anterior.
+    window.__LEONES_ACCOUNT = null;
+    TR.positions = [];
+    TR._closingPositionIds = new Set();
+    if (window.__LEONES_BROKER_EXT2) {
+      window.__LEONES_BROKER_EXT2.positions = [];
+    }
+    if (Array.isArray(window.OPEN_TRADES)) window.OPEN_TRADES.length = 0;
+
+    const privateTextIds = [
+      'private-name-full', 'brokerUserBadgeBottom',
+      'inicioPnlProfit', 'inicioPnlLoss', 'inicioPnlNet',
+      'inicioPnlBalance', 'inicioPnlEquity',
+      'brokerBalanceBadgeBottom', 'brokerLeverageBadgeBottom',
+      'brokerOperatingBadgeBottom', 'brokerMarginBadgeBottom',
+      'brokerAccountBalance', 'brokerAccountBalanceBottom',
+      'brokerAccountEquity', 'brokerAccountEquityBottom',
+      'brokerAccountPnl', 'brokerAccountPnlBottom',
+      'brokerAccountOperating', 'brokerAccountOperatingBottom',
+      'brokerAccountMargin', 'brokerAccountMarginBottom',
+      'inicioPnlActivePrice', 'brokerInicioActivePrice'
+    ];
+    privateTextIds.forEach(id => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = '--';
+    });
+
+    ['positions', 'brokerPositions', 'brokerPositionsBottom', 'floatingTradesList']
+      .forEach(id => {
+        const node = document.getElementById(id);
+        if (node) node.innerHTML = '';
+      });
+
+    const transactionsBody = document.querySelector('#transactionsTable tbody, #transactions tbody, #transactionHistory tbody');
+    if (transactionsBody) transactionsBody.innerHTML = '';
+
     stopAutoRefresh();
     document.body.classList.remove('leones-menu-open');
   }
@@ -6719,6 +6757,21 @@ async function loadPositions() {
   async function initTradingUI(context = {}) {
     if (!isLoggedIn()) return null;
 
+    const sessionUser = (context && context.user && typeof context.user === 'object')
+      ? context.user
+      : (getUser() || {});
+    const incomingUserId = String(
+      sessionUser._id || sessionUser.id || sessionUser.userId || sessionUser.email || ''
+    ).trim().toLowerCase();
+    const currentUserId = String(
+      state.activeUserId || state.account?._id || state.account?.id || state.account?.email || ''
+    ).trim().toLowerCase();
+
+    if (incomingUserId && currentUserId && incomingUserId !== currentUserId) {
+      resetTradingState();
+    }
+    if (incomingUserId) state.activeUserId = incomingUserId;
+
     injectUiStyles();
 
     const root = ensureRoot();
@@ -6732,7 +6785,8 @@ async function loadPositions() {
     clearMessage();
 
     if (context && context.user && typeof context.user === 'object') {
-      state.account = { ...(state.account || {}), ...context.user };
+      // No mezclar el perfil nuevo con balance/nombre/posiciones del perfil anterior.
+      state.account = { ...context.user };
       updatePrivateHeaderName(context.user);
       syncAccountView(context.user);
     } else {
