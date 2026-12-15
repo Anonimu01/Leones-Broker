@@ -2,6 +2,7 @@
 // Vigila el margen por cuenta y liquida las posiciones abiertas una sola vez.
 import Wallet from "../models/wallet.model.js";
 import Position from "../models/position.model.js";
+import User from "../models/user.model.js";
 
 let _intervalId = null;
 let _running = false;
@@ -48,6 +49,7 @@ export const startRiskWatcher = ({ intervalMs = 30_000, alertThreshold = 30, clo
           wallet.equity = equity;
           wallet.freeMargin = Math.max(balanceOwn + openPnl + credit - (marginUsed - debitedMargin), 0);
           wallet.balance = balanceOwn;
+          wallet.marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : 0;
           await wallet.save();
 
           if (Number.isFinite(marginLevel) && marginLevel <= closeThreshold) {
@@ -71,7 +73,9 @@ export const startRiskWatcher = ({ intervalMs = 30_000, alertThreshold = 30, clo
             wallet.marginUsed = 0;
             wallet.equity = wallet.balanceOwn + credit;
             wallet.freeMargin = Math.max(wallet.balanceOwn + credit, 0);
+            wallet.marginLevel = 0;
             await wallet.save();
+            await User.updateOne({ _id: wallet.user }, { $set: { balance: wallet.balanceOwn } });
             console.warn(`[RISK JOB] ${String(wallet.user)} marginLevel=${marginLevel.toFixed(2)}%; cerradas todas las posiciones. realized=${realizedTotal.toFixed(2)} USD`);
             continue;
           }
