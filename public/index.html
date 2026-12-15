@@ -3152,7 +3152,7 @@ if (resetForm) {
           <div class="card"><div class="muted">Balance Total</div><div class="value" id="balanceTotal">—</div><div class="muted" style="margin-top:6px">Estado en tiempo real</div></div>
           <div class="card"><div class="muted">Inversiones Activas</div><div class="value" id="activeInvestments">—</div><div class="muted" style="margin-top:6px">Posiciones: <strong id="pos-count">0</strong></div></div>
           <div class="card"><div class="muted">Efectivo Disponible</div><div class="value" id="cashAvail">—</div><div class="muted" style="margin-top:6px">Listo para operar</div></div>
-          <div class="card"><div class="muted">Ganancia / Pérdida</div><div class="value" id="pnlTotal">—</div><div class="muted" style="margin-top:6px">Posiciones abiertas</div></div>
+          <div class="card"><div class="muted">Ganancia / Pérdida</div><div class="value" id="pnlTotal">—</div><div class="muted" style="margin-top:6px">Posiciones abiertas</div><div id="pnlPositionsList" style="display:grid;gap:6px;margin-top:8px;"></div></div>
         </div>
 
         <div>
@@ -4851,6 +4851,25 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       const host = document.getElementById(id);
       if (host) host.innerHTML = html;
     });
+
+    const pnlHost = document.getElementById('pnlPositionsList');
+    if (pnlHost) {
+      const openPositions = list.filter(p => !isClosedPosition(p));
+      pnlHost.innerHTML = openPositions.length
+        ? openPositions.map(p => {
+            const symbol = p.symbol || '--';
+            const side = p.side || p.direction || '--';
+            const value = Number(p.unrealizedPnl ?? p.pnl);
+            const valid = Number.isFinite(value);
+            const color = !valid ? '#c7c7c7' : value >= 0 ? '#00d68f' : '#ff5b6b';
+            const display = valid ? formatMoney(value, DEFAULT_CURRENCY) : '--';
+            return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;">
+              <span>${escapeHtml(symbol)} · ${escapeHtml(side)}</span>
+              <strong style="color:${color};">${display}</strong>
+            </div>`;
+          }).join('')
+        : '<div style="opacity:.7;font-size:12px;">Sin posiciones abiertas</div>';
+    }
   }
 
   function renderAccountUI() {

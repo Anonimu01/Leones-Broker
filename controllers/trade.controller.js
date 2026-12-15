@@ -130,9 +130,11 @@ async function recalc(userId, session) {
     pnl += Number(p.pnl || 0);
   }
 
+  const debitedMargin = positions.reduce((sum, p) => sum + (p.marginDebited === true ? Number(p.marginReserved || 0) : 0), 0);
+  const legacyMargin = margin - debitedMargin;
   wallet.marginUsed = margin;
-  wallet.equity = wallet.balanceOwn + pnl + wallet.credit;
-  wallet.freeMargin = wallet.equity - margin;
+  wallet.equity = wallet.balanceOwn + debitedMargin + pnl + wallet.credit;
+  wallet.freeMargin = Math.max(wallet.balanceOwn + pnl + wallet.credit - legacyMargin, 0);
 
   await wallet.save({ session });
 }
@@ -234,7 +236,7 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
   try {
     const userId = user?._id || user?.id;
 
-    const position = await Position.findById(positionId).session(session);
+    const position = await Position.findOne({ _id: positionId, user: userId, status: { $in: ["OPEN", "open", "Open"] } }).session(session);
     if (!position) throw new Error("position_not_found");
 
     let exit =
@@ -242,23 +244,32 @@ export const closeTrade = async ({ user, positionId, closePrice }) => {
       getMarketPrice(position.symbol) ||
       position.entryPrice;
 
+    const contractSize = Number(position.contractSize) > 0
+      ? Number(position.contractSize)
+      : (/^[A-Z]{6}$/.test(normalizeSymbol(position.symbol)) ? 100000 : 1);
     const pnl = computePnl({
       side: position.side,
       entryPrice: position.entryPrice,
       exitPrice: exit,
-      qty: position.qty,
+      qty: Number(position.qty) * contractSize,
     });
 
     const wallet = await getOrCreateWallet(userId, session);
 
-    wallet.balanceOwn += pnl;
+    const reservedMargin = Number(position.marginReserved) || 0;
+    const marginToReturn = position.marginDebited === true ? reservedMargin : 0;
+    wallet.marginUsed = Math.max(0, (Number(wallet.marginUsed) || 0) - reservedMargin);
+    wallet.balanceOwn = (Number(wallet.balanceOwn) || 0) + marginToReturn + pnl;
     wallet.balance = wallet.balanceOwn;
 
     await wallet.save({ session });
 
     position.status = "CLOSED";
     position.closePrice = exit;
+    position.currentPrice = exit;
+    position.realizedPnl = pnl;
     position.pnl = pnl;
+    position.closedAt = new Date();
 
     await position.save({ session });
 

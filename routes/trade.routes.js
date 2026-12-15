@@ -130,10 +130,8 @@ router.post("/close", authMiddleware, async (req, res) => {
       price = getLivePriceSafe(symbol);
     }
 
-    // 🔥 FALLBACK FINAL
-    if (!Number.isFinite(price) || price <= 0) {
-      price = 100 + Math.random() * 5;
-    }
+    // No inventar cotizaciones: el controlador usará el último precio válido guardado
+    // o el precio actual de la posición si el feed no está disponible.
 
     const result = await closeTrade({
       user,
