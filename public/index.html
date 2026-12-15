@@ -4498,12 +4498,12 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   }
 
   function calculateMargin(positionSize = 0, leverage = 1, entryPrice = 0) {
-    const pos = Number(positionSize) || 0;
+    const marginAmountUsd = Math.max(Number(positionSize) || 0, 0);
     const lev = Number(leverage) || 1;
     const price = Number(entryPrice) || 0;
-    const requiredMargin = lev > 0 ? (pos / lev) : pos;
-    const qty = price > 0 ? pos / price : 0;
-    return { requiredMargin, qty, notional: pos };
+    const notional = marginAmountUsd * lev;
+    const qty = price > 0 ? notional / price : 0;
+    return { requiredMargin: marginAmountUsd, qty, notional };
   }
 
   function currentQuote(symbol) {
@@ -5575,9 +5575,8 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       symbol: meta.symbol,
       tvSymbol: meta.tvSymbol || meta.symbol,
       side,
+      marginAmountUsd: size,
       positionSize: size,
-      notionalUsd: size,
-      notional: size,
       leverage: lev,
       type: orderType,
       orderType,
@@ -5589,9 +5588,8 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
         symbol: meta.symbol,
         tvSymbol: meta.tvSymbol || meta.symbol,
         side,
+        marginAmountUsd: size,
         positionSize: size,
-        notionalUsd: size,
-        notional: size,
         leverage: lev,
         type: orderType,
         orderType,
@@ -6978,15 +6976,15 @@ async function placeBrokerOrder(payload = {}) {
     // FIX CRÍTICO: QTY VALIDADO SIN ROMPER FLUJO
     ///////////////////////////////////////////////////////
 
-    const requestedNotionalUsd = Number(
-      payload.positionSize ?? payload.notionalUsd ?? payload.notional ?? payload.amountUsd
+    const requestedMarginUsd = Number(
+      payload.marginAmountUsd ?? payload.positionSize ?? payload.amountUsd
     );
-    const usesUsdNotional = Number.isFinite(requestedNotionalUsd) && requestedNotionalUsd > 0;
+    const usesUsdMargin = Number.isFinite(requestedMarginUsd) && requestedMarginUsd > 0;
     let amount = Number(payload.qty);
 
-    // Las órdenes nuevas envían el tamaño nominal en USD. Solo el flujo
-    // antiguo que trae qty explícito continúa enviando unidades directamente.
-    if (!usesUsdNotional && (!Number.isFinite(amount) || amount <= 0)) {
+    // Las órdenes nuevas envían el margen en USD que debe descontarse.
+    // El flujo anterior que trae qty explícito continúa enviando unidades.
+    if (!usesUsdMargin && (!Number.isFinite(amount) || amount <= 0)) {
       console.warn("⚠️ INVALID QTY FALLBACK:", payload.qty);
       amount = 0;
     }
@@ -7029,11 +7027,10 @@ async function placeBrokerOrder(payload = {}) {
       symbol,
       side,
       type: "market",
-      ...(usesUsdNotional
+      ...(usesUsdMargin
         ? {
-            positionSize: requestedNotionalUsd,
-            notionalUsd: requestedNotionalUsd,
-            notional: requestedNotionalUsd,
+            marginAmountUsd: requestedMarginUsd,
+            positionSize: requestedMarginUsd,
           }
         : { qty: amount }),
       leverage: Number(payload.leverage) > 0 ? Number(payload.leverage) : undefined,
