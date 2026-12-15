@@ -1154,10 +1154,13 @@ function serializeAccountUser(userDoc) {
 }
 
 async function buildAccountForUser(userDoc) {
-  const wallet = await getWalletDocForUser(userDoc._id);
-  const openPositions = await loadOpenPositionsForUser(userDoc._id);
-  const allPositions = await loadAllPositionsForUser(userDoc._id);
-  const recentTransactions = await loadTransactionsForUser(userDoc._id, 20);
+  // Cargar en paralelo los datos que pertenecen a esta cuenta para responder más rápido.
+  const [wallet, openPositions, allPositions, recentTransactions] = await Promise.all([
+    getWalletDocForUser(userDoc._id),
+    loadOpenPositionsForUser(userDoc._id),
+    loadAllPositionsForUser(userDoc._id),
+    loadTransactionsForUser(userDoc._id, 20),
+  ]);
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
   const openPnl = openPositions.length
@@ -1358,7 +1361,7 @@ async function syncLivePnLForSymbol(symbol) {
     if (!targetCompact) return;
     const currentPrice = getCurrentPriceForSymbol(symbol);
     if (!currentPrice || !Number.isFinite(currentPrice) || currentPrice <= 0) return;
-    const openRows = await Position.find({ status: { $in: ["OPEN", "open"] } }).lean();
+    const openRows = await Position.find({ status: { $in: ["OPEN", "open", "Open"] } }).lean();
     if (!openRows.length) return;
     const matchedRows = openRows.filter((p) => {
       const candidates = [p.symbol, p.tvSymbol, p.selectedSymbol, p.chartSymbol, p.instrument, p.marketSymbol, p.market, p.ticker, p.asset].filter(Boolean);
