@@ -1159,9 +1159,15 @@ async function buildAccountForUser(userDoc) {
   const recentTransactions = await loadTransactionsForUser(userDoc._id, 20);
   const walletSnapshot = wallet?.toObject ? wallet.toObject() : wallet;
   const balance = getEffectiveBalance(userDoc, walletSnapshot);
-  const openPnl = (openPositions || []).reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0);
-  const floatingProfit = Number((openPositions || []).reduce((sum, p) => sum + Math.max(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0, 0), 0).toFixed(2));
-  const floatingLoss = Number((openPositions || []).reduce((sum, p) => sum + Math.max(-(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0), 0).toFixed(2));
+  const openPnl = openPositions.length
+    ? openPositions.reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0)
+    : 0;
+  const floatingProfit = openPositions.length
+    ? Number(openPositions.reduce((sum, p) => sum + Math.max(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0, 0), 0).toFixed(2))
+    : 0;
+  const floatingLoss = openPositions.length
+    ? Number(openPositions.reduce((sum, p) => sum + Math.max(-(Number(p.unrealizedPnl ?? p.pnl ?? 0) || 0), 0), 0).toFixed(2))
+    : 0;
   const realizedSummary = summarizeClosedPositions(allPositions);
   const liveTotalProfit = Number((realizedSummary.totalProfit + floatingProfit).toFixed(2));
   const liveTotalLoss = Number((realizedSummary.totalLoss + floatingLoss).toFixed(2));
@@ -1214,13 +1220,14 @@ function emitStateUpdates(userId, accountPayload = null, positions = null, trans
   try {
     if (!userId) return;
     const account = accountPayload?.account || accountPayload || null;
-    const payload = { account };
+    const ownerId = String(userId);
+    const payload = { userId: ownerId, account };
     // Los datos financieros solo se envían a la sala verificada del propietario.
-    const room = `user:${String(userId)}`;
+    const room = `user:${ownerId}`;
     io.to(room).emit("wallet_update", payload);
     io.to(room).emit("account_update", payload);
-    if (Array.isArray(positions)) io.to(room).emit("positions_update", { positions });
-    if (transaction) io.to(room).emit("transactions_update", { transaction });
+    if (Array.isArray(positions)) io.to(room).emit("positions_update", { userId: ownerId, positions });
+    if (transaction) io.to(room).emit("transactions_update", { userId: ownerId, transaction });
   } catch (e) {
     console.warn("emitStateUpdates error:", e?.message || e);
   }
