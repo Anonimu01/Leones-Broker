@@ -223,6 +223,7 @@ const io = new IOServer(httpServer, {
 });
 
 const priceHandler = new PriceHandler(io);
+global.priceHandler = priceHandler;
 app.locals.sendEmail = sendEmail;
 app.locals.priceHandler = priceHandler;
 
