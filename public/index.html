@@ -6085,11 +6085,9 @@ async function loadPositions() {
     };
 
     const balance = firstNumber(account.balanceOwn, account.balance, account.bal, account.walletBalance, account.deposit, account.funds);
-    const equity = firstNumber(account.equity, account.totalEquity, balance);
     const margin = firstNumber(account.marginUsed, account.margin, account.usedMargin);
-    const free = firstNumber(account.freeMargin, account.availableBalance, balance);
-    // Si ya llegaron posiciones, el total se calcula desde sus P/L individuales
-    // para que el resumen no conserve un openPnl anterior de la cuenta.
+    // Recalcular el Balance Total con el P/L más reciente de cada posición,
+    // sin esperar a que llegue una nueva fotografía de la wallet.
     const pnl = openPositions.length > 0
       ? positionsPnl
       : firstNumber(account.openPnl, account.unrealizedPnl, account.pnl, positionsPnl);
@@ -6097,6 +6095,17 @@ async function loadPositions() {
       const value = Number(position.marginReserved ?? position.reservedMargin ?? position.margin ?? 0);
       return total + (Number.isFinite(value) ? value : 0);
     }, 0);
+    const debitedMargin = openPositions.reduce((total, position) => (
+      position.marginDebited === true ? total + Math.max(0, Number(position.marginReserved) || 0) : total
+    ), 0);
+    const legacyMargin = openPositions.reduce((total, position) => (
+      position.marginDebited === true ? total : total + Math.max(0, Number(position.marginReserved) || 0)
+    ), 0);
+    const credit = firstNumber(account.credit, 0);
+    const liveEquity = Number.isFinite(balance) ? balance + debitedMargin + pnl + credit : NaN;
+    const equity = openPositions.length > 0 ? liveEquity : firstNumber(account.equity, account.totalEquity, balance);
+    const liveFreeMargin = Number.isFinite(balance) ? Math.max(balance + pnl + credit - legacyMargin, 0) : NaN;
+    const free = openPositions.length > 0 ? liveFreeMargin : firstNumber(account.freeMargin, account.availableBalance, balance);
     const invested = Number.isFinite(margin) && margin > 0 ? margin : reservedFromPositions;
 
     const setMoney = (id, value) => {
