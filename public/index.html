@@ -5426,24 +5426,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
       ['order_filled', 'order_opened', 'order_closed', 'trade_opened', 'trade_closed']
         .forEach(evt => socket.on(evt, (payload) => {
           if (!isCurrentBrokerUserEvent(payload)) return;
-          const pnlRaw =
-            payload?.realizedPnl ??
-            payload?.pnl ??
-            payload?.profitLoss ??
-            payload?.data?.realizedPnl ??
-            payload?.data?.pnl ??
-            payload?.data?.profitLoss ??
-            null;
-
-          const pnl = Number(pnlRaw);
-          if (isFinite(pnl) && pnl !== 0) {
-            const current = Number(ACCOUNT.balance);
-            if (isFinite(current)) {
-              ACCOUNT.balance = current + pnl;
-              syncAccountView({ ...(state.account || {}), balance: ACCOUNT.balance, equity: ACCOUNT.equity });
-            }
-          }
-
+          // The server is authoritative for realized P/L and balance updates.
+          // Never add the event P/L locally on top of the committed server balance.
           requestBackendRefresh().catch(() => {});
         }));
     } catch (e) {
