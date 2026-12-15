@@ -1911,24 +1911,14 @@ if (window.__LEONES_BOOTED__) {
         // Mostrar primero la vista guardada; la consulta del servidor no bloquea el render inicial.
         if (!privateAlreadyVisible) showPrivateFull(fallbackUser);
 
-        // Reactivar comunicaciones sin esperar la red: la interfaz ya está visible.
+        // El motor del broker ya gestiona una única actualización de cuenta y posiciones.
+        // No lanzar otra petición /account desde la restauración de sesión.
         if (typeof initSocket === 'function') initSocket(true);
-
-        // Una sola consulta de cuenta en segundo plano. No repetir loadAccount ni
-        // posiciones desde aquí: el arranque del broker gestiona sus propios datos.
-        apiFetch('/account').then(accountRes => {
-          const accountObj = accountRes?.account || accountRes?.data?.account || accountRes?.data || accountRes || null;
-          const backendUser = accountRes?.user || accountRes?.data?.user || accountObj?.user || null;
-          const realUser = {
-            ...(fallbackUser && typeof fallbackUser === 'object' ? fallbackUser : {}),
-            ...(accountObj && typeof accountObj === 'object' ? accountObj : {}),
-            ...(backendUser && typeof backendUser === 'object' ? backendUser : {}),
-          };
-          updatePrivateHeader(realUser);
-          applyAccountToUI(realUser);
-        }).catch(error => {
-          console.warn('[LEONES] actualización de cuenta en segundo plano:', error);
-        });
+        if (typeof window.startBrokerUI === 'function') {
+          try {
+            Promise.resolve(window.startBrokerUI({ user: fallbackUser })).catch(() => {});
+          } catch (e) {}
+        }
 
         return;
       }
@@ -2293,20 +2283,7 @@ if (window.__LEONES_BOOTED__) {
           showPrivateFull(user);
           initSocket(true);
 
-          if (typeof loadAccount === 'function') {
-            loadAccount().catch(() => {});
-          }
-
-          try {
-            if (window.loadPositions && typeof window.loadPositions === 'function') {
-              window.loadPositions();
-            }
-          } catch (e) {}
-
-          if (typeof window.startBrokerUI === 'function') {
-            try { window.startBrokerUI({ user }); } catch (e) {}
-          }
-
+          // showPrivateFull ya arranca el broker; evitar una segunda carga de cuenta y posiciones.
           dispatchEvent(new CustomEvent('leones:loggedIn', { detail: user }));
         } catch (e) {
           console.error('login error', e);
@@ -3917,6 +3894,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     activeSymbol: null,
     marketFilter: 'All',
     marketSearch: '',
+    visibleSymbolLimit: 80,
     lastChartSymbol: null,
     pollTimer: null,
     initPromise: null
@@ -3982,15 +3960,6 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       return {};
     }
   }
-
-  function getToken() {
-  try {
-    const user = safeParseJSON(localStorage.getItem(SESSION_KEY), null);
-    return user?.token || null;
-  } catch {
-    return null;
-  }
-}
 
   function formatNumber(n, d = 6) {
     const num = Number(n);
@@ -4899,9 +4868,14 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       return blob.includes(search);
     });
 
+    const limit = Math.max(1, Number(state.visibleSymbolLimit) || 80);
+    const visible = filtered.slice(0, limit);
+    const moreHtml = filtered.length > visible.length
+      ? '<button type="button" class="btn ghost" data-action="load-more-symbols" style="grid-column:1/-1;width:100%;margin-top:8px;">Cargar más (' + visible.length + ' de ' + filtered.length + ')</button>'
+      : '';
     const html = !filtered.length
       ? '<div style="opacity:.75">No hay símbolos disponibles.</div>'
-      : filtered.map(item => symbolCardHtml(item)).join('');
+      : visible.map(item => symbolCardHtml(item)).join('') + moreHtml;
 
     hostIds.forEach(id => {
       const host = document.getElementById(id);
@@ -5247,18 +5221,30 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     TR.activeMeta = meta;
     state.lastChartSymbol = meta.symbol;
 
+    window.selectedSymbol = meta.symbol;
+    window.selectedSimbol = meta.symbol;
+    window.TR = window.TR || {};
+    window.TR.activeSymbol = meta.symbol;
+    const publicBrokerApi = window.__LEONES_BROKER_EXT2;
+    if (publicBrokerApi) {
+      publicBrokerApi.activeSymbol = meta.symbol;
+      publicBrokerApi.selectedSymbol = meta.symbol;
+      publicBrokerApi.activeMeta = meta;
+    }
+    if (meta.tvSymbol || meta.symbol) window.tvSymbol = meta.tvSymbol || meta.symbol;
+
     renderSymbolDetails(meta);
     requestRealtimeForSymbol(meta);
     renderBottomPanels();
 
     if (openChart) {
       openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
-      openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
     }
   }
 
   function applySearchValue(value) {
     state.marketSearch = String(value || '');
+    state.visibleSymbolLimit = 80;
     renderSymbolsGrid();
     renderBottomPanels();
   }
@@ -6572,6 +6558,7 @@ async function loadPositionsInternal() {
         if (marketBtn && marketBtn.dataset.market !== undefined) {
           ev.preventDefault();
           state.marketFilter = marketBtn.dataset.market || 'All';
+          state.visibleSymbolLimit = 80;
           renderMarketTabs();
           renderSymbolsGrid();
           renderBottomPanels();
@@ -6606,6 +6593,13 @@ async function loadPositionsInternal() {
         if (!actionTarget) return;
 
         const action = actionTarget.dataset.action;
+
+        if (action === 'load-more-symbols') {
+          ev.preventDefault();
+          state.visibleSymbolLimit = (Number(state.visibleSymbolLimit) || 80) + 80;
+          renderSymbolsGrid();
+          return;
+        }
 
         if (action === 'buy') {
           ev.preventDefault();
@@ -6963,9 +6957,10 @@ function getActiveSymbol() {
   const api = window.__LEONES_BROKER_EXT2 || {};
 
   return (
-    window.tvSymbol ||
-    window.selectedSymbol ||
     api.activeSymbol ||
+    window.selectedSymbol ||
+    window.TR?.activeSymbol ||
+    window.tvSymbol ||
     document.getElementById("tradingSymbol")?.textContent?.trim() ||
     document.getElementById("op-symbol")?.textContent?.trim() ||
     "BTCUSDT"
@@ -7720,10 +7715,11 @@ function showOnlyPanel(id) {
   ========================= */
 async function forceTrade(direction) {
   const api = ext();
-  const amountInput =
-    document.getElementById("brokerOrderSize") ||
-    document.getElementById("brokerOrderSizeBottom");
-  const amount = Number(amountInput?.value);
+  const amount = Number(
+    document.getElementById("brokerOrderSize")?.value ||
+    document.getElementById("brokerOrderSizeBottom")?.value ||
+    0
+  );
   const side = String(direction || "").toUpperCase() === "SELL" ? "SELL" : "BUY";
 
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -8133,6 +8129,10 @@ function createFloatingTradesPanel() {
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-symbol]");
     if (!el) return;
+    if (el.classList.contains("broker-symbol-card")) {
+      showPanel("tradingPanel");
+      return;
+    }
 
     const api = ext();
     const symbol = el.dataset.symbol;
