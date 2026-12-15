@@ -2190,10 +2190,10 @@ app.post("/api/trade/open", async (req, res) => {
     let price =
       Number(body.price) ||
       Number(body.entryPrice) ||
-      getSimulatedPrice(symbol);
+      getInternalPrice(symbol);
 
     if (!Number.isFinite(price) || price <= 0) {
-      price = getSimulatedPrice(symbol);
+      price = getInternalPrice(symbol);
     }
 
     // =========================
@@ -2416,12 +2416,12 @@ app.post("/api/trade/open", async (req, res) => {
    ROUTES MODULARES
    ====================================================== */
 /* ======================================================
-   PRECIO SIMULADO INTERNO
+   PRECIO INTERNO
    ====================================================== */
 
-const simulatedPrices = new Map();
+const internalPriceCache = new Map();
 
-function generateBasePrice(symbol = "") {
+function createInitialPrice(symbol = "") {
   const s = String(symbol).toUpperCase();
 
   // precios base por tipo
@@ -2436,14 +2436,14 @@ function generateBasePrice(symbol = "") {
   return 50 + Math.random() * 500;
 }
 
-function getSimulatedPrice(symbol) {
+function getInternalPrice(symbol) {
   symbol = String(symbol || "").toUpperCase().trim();
 
-  if (!simulatedPrices.has(symbol)) {
-    simulatedPrices.set(symbol, generateBasePrice(symbol));
+  if (!internalPriceCache.has(symbol)) {
+    internalPriceCache.set(symbol, createInitialPrice(symbol));
   }
 
-  let current = simulatedPrices.get(symbol);
+  let current = internalPriceCache.get(symbol);
 
   // movimiento aleatorio natural
   const movement = (Math.random() - 0.5) * (current * 0.01);
@@ -2452,10 +2452,10 @@ function getSimulatedPrice(symbol) {
 
   // nunca permitir <= 0
   if (current <= 0) {
-    current = generateBasePrice(symbol);
+    current = createInitialPrice(symbol);
   }
 
-  simulatedPrices.set(symbol, current);
+  internalPriceCache.set(symbol, current);
 
   return Number(current.toFixed(2));
 }
@@ -2470,11 +2470,10 @@ app.get("/api/price", async (req, res) => {
       .trim()
       .toUpperCase();
 
-    const price = getSimulatedPrice(symbol);
+    const price = getInternalPrice(symbol);
 
     return res.json({
       ok: true,
-      simulated: true,
       symbol,
       price
     });
@@ -2485,7 +2484,6 @@ app.get("/api/price", async (req, res) => {
     // fallback ABSOLUTO
     return res.json({
       ok: true,
-      simulated: true,
       symbol: "FALLBACK",
       price: 100
     });
