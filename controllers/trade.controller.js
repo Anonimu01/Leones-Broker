@@ -621,6 +621,7 @@ export const updateLivePrice = async ({ symbol, price }) => {
       const updateResult = await Position.updateOne(
         {
           _id: p._id,
+          user: p.user,
           status: { $in: ["OPEN", "open", "Open"] },
         },
         {
