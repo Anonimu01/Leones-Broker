@@ -35,10 +35,9 @@
   }
 
   function refreshFromMainUI() {
-    safeCall(window.refreshBrokerUI);
-    safeCall(window.startBrokerUI);
-    safeCall(window.loadAccount);
-    safeCall(window.fetchPositions);
+    // startBrokerUI ya sincroniza mercados, cuenta y posiciones en una sola pasada.
+    // No volver a ejecutar refreshBrokerUI/loadAccount/fetchPositions en paralelo.
+    return safeCall(window.startBrokerUI);
   }
 
   function bindEvents() {
