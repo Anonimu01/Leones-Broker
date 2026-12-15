@@ -295,15 +295,15 @@ export const updateLivePrice = async ({ symbol, price }) => {
   try {
     const clean = normalizeSymbol(symbol);
     const live = normalizePrice(price);
-    if (!live) return;
-
+    if (!clean || !live) return { ok: false, error: "invalid_price" };
     priceCache[clean] = live;
 
-    const positions = await Position.find({ status: "OPEN" });
-
+    // La cotización es común al instrumento; los cálculos y saldos permanecen
+    // estrictamente agrupados por el propietario de cada posición.
+    const positions = await Position.find({ status: { $in: ["OPEN", "open", "Open"] } });
+    const affectedUsers = new Set();
     for (const p of positions) {
       if (normalizeSymbol(p.symbol) !== clean) continue;
-
       const contractSize = Number(p.contractSize) > 0
         ? Number(p.contractSize)
         : (/^[A-Z]{6}$/.test(normalizeSymbol(p.symbol)) ? 100000 : 1);
@@ -313,15 +313,32 @@ export const updateLivePrice = async ({ symbol, price }) => {
         exitPrice: live,
         qty: Number(p.qty) * contractSize,
       });
-
       p.currentPrice = live;
       p.pnl = pnl;
       p.unrealizedPnl = pnl;
-
       await p.save();
+      affectedUsers.add(String(p.user));
     }
+
+    for (const userId of affectedUsers) {
+      const wallet = await Wallet.findOne({ user: userId });
+      if (!wallet) continue;
+      const userPositions = await Position.find({ user: userId, status: { $in: ["OPEN", "open", "Open"] } }).lean();
+      const marginUsed = userPositions.reduce((sum, p) => sum + Math.max(0, Number(p.marginReserved) || 0), 0);
+      const debitedMargin = userPositions.reduce((sum, p) => sum + (p.marginDebited === true ? Math.max(0, Number(p.marginReserved) || 0) : 0), 0);
+      const openPnl = userPositions.reduce((sum, p) => sum + (Number(p.unrealizedPnl ?? p.pnl) || 0), 0);
+      const balanceOwn = Number(wallet.balanceOwn ?? wallet.balance ?? 0) || 0;
+      const credit = Number(wallet.credit || 0);
+      wallet.marginUsed = marginUsed;
+      wallet.equity = balanceOwn + debitedMargin + openPnl + credit;
+      wallet.freeMargin = Math.max(balanceOwn + openPnl + credit - (marginUsed - debitedMargin), 0);
+      wallet.balance = balanceOwn;
+      await wallet.save();
+    }
+    return { ok: true, symbol: clean, price: live, updatedPositions: affectedUsers.size };
   } catch (e) {
     console.error("updateLivePrice error:", e);
+    return { ok: false, error: "price_update_failed" };
   }
 };
 
