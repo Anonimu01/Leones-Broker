@@ -6,7 +6,7 @@
 
   const TOKEN_KEY = "token";
   const PUBLIC_PAGES = ["login.html", "register.html", "index.html"];
-  const DASHBOARD_PAGE = "/dashboard.html";
+  const DASHBOARD_PAGE = "/";
 
   function getToken() {
     return localStorage.getItem(TOKEN_KEY) || localStorage.getItem("BROKER_TOKEN");
@@ -18,13 +18,14 @@
   }
 
   function isDashboardPage() {
-    return window.location.pathname.includes("dashboard.html");
+    const path = window.location.pathname;
+    return path === "/" || path.endsWith("/index.html");
   }
 
   function redirectToDashboard() {
     if (!isDashboardPage()) {
-      console.log("[AUTH] Redirigiendo a dashboard...");
-      window.location.href = DASHBOARD_PAGE;
+      console.log("[AUTH] Regresando a la aplicación principal...");
+      window.location.replace(DASHBOARD_PAGE);
     }
   }
 
