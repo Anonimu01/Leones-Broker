@@ -76,6 +76,13 @@ const PositionSchema = new mongoose.Schema(
       min: 0,
     },
 
+    // Valor nominal de la posición expresado en dólares estadounidenses.
+    notionalUsd: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
     contractSize: {
       type: Number,
       min: 0,
