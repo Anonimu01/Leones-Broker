@@ -4510,6 +4510,70 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     return quoteMap().get(String(symbol || '').toUpperCase()) || null;
   }
 
+  // Recalcular el P/L de las posiciones abiertas con cada cotización recibida.
+  // No modifica órdenes, cierres, saldo ni historial.
+  function refreshOpenPositionsPnlFromQuotes() {
+    const positions = Array.isArray(state.positions) ? state.positions : [];
+    if (!positions.length) return;
+
+    const quotes = quoteMap();
+    const getLivePrice = (symbol) => {
+      const target = toPriceSymbol(symbol);
+      if (!target) return null;
+      for (const [key, quote] of quotes.entries()) {
+        if (toPriceSymbol(key) !== target) continue;
+        const price = Number(quote?.price);
+        if (Number.isFinite(price) && price > 0) return price;
+      }
+      return null;
+    };
+
+    let changed = false;
+    positions.forEach((position) => {
+      if (isClosedPosition(position)) return;
+      const symbol = toPriceSymbol(position.symbol || position.tvSymbol || '');
+      const livePrice = getLivePrice(symbol);
+      const entry = Number(position.entryPrice ?? position.price ?? 0);
+      const qty = Number(position.qty ?? position.quantity ?? position.amount ?? 0);
+      if (!livePrice || !Number.isFinite(entry) || entry <= 0 || !Number.isFinite(qty) || qty <= 0) return;
+
+      let contractSize = Number(position.contractSize);
+      if (!Number.isFinite(contractSize) || contractSize <= 0) {
+        contractSize = symbol === 'XAUUSD' ? 100 : symbol === 'XAGUSD' ? 5000 : (/^[A-Z]{6}$/.test(symbol) ? 100000 : 1);
+      }
+      const side = String(position.side || position.direction || 'BUY').toUpperCase();
+      let pnl = (livePrice - entry) * qty * contractSize * (side === 'SELL' || side === 'SHORT' ? -1 : 1);
+
+      // El P/L de pares FX se expresa primero en la divisa cotizada y luego se convierte a USD.
+      if (/^[A-Z]{6}$/.test(symbol)) {
+        const baseCurrency = symbol.slice(0, 3);
+        const quoteCurrency = symbol.slice(3, 6);
+        if (quoteCurrency !== 'USD') {
+          if (baseCurrency === 'USD') {
+            pnl = pnl / livePrice;
+          } else {
+            const quoteUsd = getLivePrice(quoteCurrency + 'USD');
+            const usdQuote = getLivePrice('USD' + quoteCurrency);
+            if (quoteUsd) pnl *= quoteUsd;
+            else if (usdQuote) pnl /= usdQuote;
+            else return;
+          }
+        }
+      }
+
+      if (!Number.isFinite(pnl)) return;
+      position.currentPrice = livePrice;
+      position.pnl = pnl;
+      position.unrealizedPnl = pnl;
+      changed = true;
+    });
+
+    if (changed) {
+      renderPositions();
+      updateOverviewSummary();
+    }
+  }
+
   function getOrderType() {
     return (
       document.getElementById('order-type')?.value ||
@@ -5429,6 +5493,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
           if (q && q.symbol) priceMap[q.symbol] = q.price;
         });
         updateTradesPrices(priceMap);
+        refreshOpenPositionsPnlFromQuotes();
 
         renderSymbolsGrid();
         const meta = getActiveSymbolMeta();
@@ -5746,6 +5811,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       if (q && q.symbol) priceMap[q.symbol] = q.price;
     });
     updateTradesPrices(priceMap);
+    refreshOpenPositionsPnlFromQuotes();
 
     return normalized;
   }
@@ -5816,15 +5882,16 @@ async function loadPositions() {
           const storedPrice =
             TR.symbolPrices?.[symbol]?.price ??
             TR.symbolPrices?.[rawSymbol]?.price ??
+            currentQuote(symbol)?.price ??
             window.lastPrice ??
             window.currentPrice ??
             null;
 
           let currentPrice = Number(
+            storedPrice ??
             p.currentPrice ??
             p.markPrice ??
             p.lastPrice ??
-            storedPrice ??
             entryPrice ??
             0
           );
@@ -5833,14 +5900,27 @@ async function loadPositions() {
             currentPrice = entryPrice;
           }
 
-          const pnlRaw =
-            p.unrealizedPnl ??
-            p.pnl ??
-            p.realizedPnl ??
-            (qty && entryPrice && currentPrice
-              ? ((currentPrice - entryPrice) * qty * (side === "SELL" ? -1 : 1))
-              : 0);
-
+          const liveQuote = storedPrice !== null && storedPrice !== undefined && Number(storedPrice) > 0;
+          const contractSize = Number(p.contractSize ?? (/^[A-Z]{6}$/.test(symbol) ? 100000 : 1));
+          let pnlRaw = p.unrealizedPnl ?? p.pnl ?? p.realizedPnl ?? 0;
+          if (liveQuote && qty > 0 && entryPrice > 0) {
+            const multiplier = Number.isFinite(contractSize) && contractSize > 0 ? contractSize : 1;
+            pnlRaw = (currentPrice - entryPrice) * qty * multiplier * (side === "SELL" || side === "SHORT" ? -1 : 1);
+            if (/^[A-Z]{6}$/.test(symbol)) {
+              const baseCurrency = symbol.slice(0, 3);
+              const quoteCurrency = symbol.slice(3, 6);
+              if (quoteCurrency !== "USD") {
+                if (baseCurrency === "USD") pnlRaw /= currentPrice;
+                else {
+                  const quoteUsd = Number(TR.symbolPrices?.[quoteCurrency + "USD"]?.price ?? currentQuote(quoteCurrency + "USD")?.price);
+                  const usdQuote = Number(TR.symbolPrices?.["USD" + quoteCurrency]?.price ?? currentQuote("USD" + quoteCurrency)?.price);
+                  if (Number.isFinite(quoteUsd) && quoteUsd > 0) pnlRaw *= quoteUsd;
+                  else if (Number.isFinite(usdQuote) && usdQuote > 0) pnlRaw /= usdQuote;
+                  else pnlRaw = Number(p.unrealizedPnl ?? p.pnl ?? 0);
+                }
+              }
+            }
+          }
           const pnl = Number.isFinite(Number(pnlRaw)) ? Number(pnlRaw) : 0;
 
           return {
