@@ -76,6 +76,18 @@ const PositionSchema = new mongoose.Schema(
       min: 0,
     },
 
+    contractSize: {
+      type: Number,
+      default: 1,
+      min: 0,
+    },
+
+    // True only for positions opened after cash margin is debited from balanceOwn.
+    marginDebited: {
+      type: Boolean,
+      default: false,
+    },
+
     leverage: {
       type: Number,
       default: 1,
