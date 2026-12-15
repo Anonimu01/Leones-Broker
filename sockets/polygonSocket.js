@@ -12,6 +12,7 @@ export default class PolygonSocket extends EventEmitter {
     this.apiKey = opts.apiKey || defaultKey || null;
     this.ws = {};
     this.reconnectBase = Number(opts.reconnectBase) || 1000;
+    this.onPrice = typeof opts.onPrice === "function" ? opts.onPrice : null;
 
     this.priceHandler =
       opts.priceHandler ||
@@ -148,6 +149,18 @@ export default class PolygonSocket extends EventEmitter {
       console.log("📥 PRICE UPDATE:", symbol, numericPrice);
 
       this.emit("price", payload);
+
+      // Entregar cada cotización al servidor para actualizar el P&L de las posiciones abiertas.
+      if (this.onPrice) {
+        try {
+          const callbackResult = this.onPrice({ ...item, symbol, price: numericPrice, raw: item, updatedAt: payload.updatedAt });
+          if (callbackResult && typeof callbackResult.then === "function") {
+            callbackResult.catch((error) => console.warn("PolygonSocket onPrice callback error:", error?.message || error));
+          }
+        } catch (error) {
+          console.warn("PolygonSocket onPrice callback error:", error?.message || error);
+        }
+      }
     });
 
     ws.on("close", () => {
