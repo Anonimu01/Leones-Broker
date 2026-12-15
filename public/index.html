@@ -3054,6 +3054,10 @@ if (resetForm) {
   .muted{color:var(--muted);font-size:13px}
 
   .table-box{background:linear-gradient(180deg,#0f0f0f,#0d0d0d);border-radius:10px;padding:12px;border:1px solid var(--line);overflow:auto}
+  /* El historial conserva todas sus columnas en PC y permite desplazamiento sin cortar datos. */
+  #historyPanel .table-box{width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+  #historyPanel table{min-width:760px;table-layout:auto}
+  #historyPanel th,#historyPanel td{white-space:nowrap}
   table{width:100%;border-collapse:collapse;color:var(--text);font-size:13px}
   th{text-align:left;padding:10px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line)}
   td{padding:10px;border-bottom:1px dashed rgba(255,255,255,0.02)}
@@ -5590,6 +5594,15 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
           // Never add the event P/L locally on top of the committed server balance.
           requestBackendRefresh().catch(() => {});
         }));
+
+      // Keep the transaction history synchronized across this user's devices.
+      socket.on('transactions_update', (payload = {}) => {
+        if (!isCurrentBrokerUserEvent(payload)) return;
+        const panel = document.getElementById('historyPanel');
+        if (panel && panel.style.display !== 'none') {
+          loadHistoryPanel(true).catch(() => {});
+        }
+      });
     } catch (e) {
       warn('bindSocketListeners', e);
     }
@@ -7296,13 +7309,8 @@ if (document.readyState !== 'loading') {
   });
 }
 
-window.addEventListener('load', () => {
-  try {
-    if (isLoggedIn()) {
-      initTradingUI().catch(() => {});
-    }
-  } catch (e) {}
-});
+// initTradingUI ya se inicia desde DOMContentLoaded mediante bootIfLoggedIn().
+ // Evita arrancar dos veces el motor, sockets y consultas al terminar de cargar recursos.
 
 /* =========================
    🔥 REFRESH GLOBAL
@@ -8107,67 +8115,70 @@ setInterval(() => {
 });
 
   // historial de transaccion 
-async function loadHistoryPanel() {
+let historyRequestInFlight = null;
+async function loadHistoryPanel(force = false) {
   const tbody = document.getElementById("historyRows");
   if (!tbody) return;
+  if (historyRequestInFlight) return historyRequestInFlight;
 
-  const user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}");
-  const userId = user._id || user.id;
+  historyRequestInFlight = (async () => {
+    let user = {};
+    try { user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}"); } catch (_) {}
+    const userId = user._id || user.id;
+    const token = localStorage.getItem("token") || "";
 
-  if (!userId) {
-    console.warn("❌ userId inválido");
-    tbody.innerHTML = `
-      <tr><td colspan="6" class="muted">No hay sesión activa</td></tr>
-    `;
-    return;
-  }
-
-  try {
-    const res = await fetch(`/api/transactions/${userId}`, {
-      headers: {
-        "Authorization": "Bearer " + (localStorage.getItem("token") || "")
-      }
-    });
-
-    const data = await res.json();
-
-    if (!Array.isArray(data) || data.length === 0) {
-      tbody.innerHTML = `
-        <tr><td colspan="6" class="muted">Sin transacciones</td></tr>
-      `;
+    if (!userId || !token) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">No hay sesión activa</td></tr>';
       return;
     }
 
-    tbody.innerHTML = data.map(tx => {
+    if (!force && !tbody.dataset.loaded) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">Cargando transacciones…</td></tr>';
+    }
 
-      const type = tx.type || tx.Tipo || "N/A";
-      const amount = tx.amount || tx.Cantidad || 0;
+    try {
+      const res = await fetch(`/api/transactions/${encodeURIComponent(userId)}`, {
+        headers: { "Authorization": "Bearer " + token },
+        cache: "no-store"
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const rows = Array.isArray(data) ? data : (Array.isArray(data?.transactions) ? data.transactions : []);
 
-      let color = "#fff";
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">Sin transacciones</td></tr>';
+        tbody.dataset.loaded = "1";
+        return;
+      }
 
-      if (type.toLowerCase().includes("deposit")) color = "#00ff88";
-      if (type.toLowerCase().includes("withdraw")) color = "#ff4d4d";
-      if (type.toLowerCase().includes("trade")) color = "#ffd700";
-
-      return `
-        <tr>
-          <td>${tx._id?.slice(-6) || "----"}</td>
-          <td>${new Date(tx.createdAt).toLocaleString()}</td>
-          <td style="color:${color}; font-weight:bold">${type}</td>
+      tbody.innerHTML = rows.map(tx => {
+        const type = String(tx.type || tx.Tipo || "N/A");
+        const amount = tx.amount ?? tx.Cantidad ?? 0;
+        let color = "#fff";
+        const normalizedType = type.toLowerCase();
+        if (normalizedType.includes("deposit")) color = "#00ff88";
+        if (normalizedType.includes("withdraw")) color = "#ff4d4d";
+        if (normalizedType.includes("trade")) color = "#ffd700";
+        const date = tx.createdAt ? new Date(tx.createdAt).toLocaleString() : "--";
+        return `<tr>
+          <td>${String(tx._id || "").slice(-6) || "----"}</td>
+          <td>${date}</td>
+          <td style="color:${color};font-weight:bold">${type}</td>
           <td>${tx.method || "--"}</td>
-          <td style="color:${color}; font-weight:bold">${amount}</td>
+          <td style="color:${color};font-weight:bold">${amount}</td>
           <td>${tx.status || "N/A"}</td>
-        </tr>
-      `;
-    }).join("");
+        </tr>`;
+      }).join("");
+      tbody.dataset.loaded = "1";
+    } catch (err) {
+      console.error("❌ Error historial:", err);
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">Error cargando transacciones. Intenta actualizar.</td></tr>';
+    }
+  })();
 
-  } catch (err) {
-    console.error("❌ Error historial:", err);
-    tbody.innerHTML = `
-      <tr><td colspan="6" class="muted">Error cargando transacciones</td></tr>
-    `;
-  }
+  try { await historyRequestInFlight; } finally { historyRequestInFlight = null; }
 }
+window.loadHistoryPanel = loadHistoryPanel;
 
 
  
