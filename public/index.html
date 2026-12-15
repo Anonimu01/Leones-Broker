@@ -5403,10 +5403,18 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     window.__LEONES_ACCOUNT = null;
     TR.positions = [];
     TR._closingPositionIds = new Set();
+    OPEN_TRADES = [];
+    ACCOUNT = {
+      balance: 0,
+      equity: 0,
+      usedMargin: 0,
+      freeMargin: 0,
+      marginLevel: 0
+    };
+    LAST_AMOUNT = null;
     if (window.__LEONES_BROKER_EXT2) {
       window.__LEONES_BROKER_EXT2.positions = [];
     }
-    if (Array.isArray(window.OPEN_TRADES)) window.OPEN_TRADES.length = 0;
 
     const privateTextIds = [
       'private-name-full', 'brokerUserBadgeBottom',
