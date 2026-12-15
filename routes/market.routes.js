@@ -163,6 +163,13 @@ export default function marketRoutesFactory(deps = {}) {
         return res.status(404).json({ ok: false, error: "price_not_available", symbol });
       }
 
+      // Mantener una única cotización compartida por instrumento para que
+      // el servidor, la cuenta y las posiciones lean exactamente el mismo precio.
+      if (typeof priceHandler?._save === "function") {
+        priceHandler._save(symbol, price, { source: "chart" });
+      } else if (priceHandler?.prices) {
+        priceHandler.prices[symbol] = { symbol, price, updatedAt: new Date().toISOString() };
+      }
       await updateLivePrice({ symbol, price });
 
       return res.json({
