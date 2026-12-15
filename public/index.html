@@ -1969,14 +1969,23 @@ if (window.__LEONES_BOOTED__) {
         return null;
       }
 
-      if (window.__LEONES_SOCKET__?.socket && !forceReconnect) {
-        const existing = window.__LEONES_SOCKET__.socket;
-        try {
+      const existing = window.__LEONES_SOCKET__?.socket || null;
+      if (existing) {
+        const existingToken = existing.auth && typeof existing.auth === 'object'
+          ? existing.auth.token
+          : null;
+
+        if (existingToken !== token) {
           existing.auth = { token };
-          if (existing.connected && typeof existing.disconnect === 'function') existing.disconnect();
-          if (typeof existing.connect === 'function') existing.connect();
-        } catch (e) {}
-        log('Socket already initialized');
+          try {
+            if (existing.connected && typeof existing.disconnect === 'function') existing.disconnect();
+            if (typeof existing.connect === 'function') existing.connect();
+          } catch (e) {}
+        } else if (!existing.connected && !existing.active && typeof existing.connect === 'function') {
+          existing.connect();
+        }
+
+        log('Socket reused; duplicate connection prevented');
         return existing;
       }
 
@@ -2005,27 +2014,17 @@ if (window.__LEONES_BOOTED__) {
           const symbol = String(payload?.symbol || '').trim().toUpperCase();
           const price = Number(payload?.price);
           if (!symbol || !Number.isFinite(price) || price <= 0) return;
-          const quote = {
-            symbol,
+
+          const trading = window.__LEONES_TRADING__ = window.__LEONES_TRADING__ || {};
+          trading.symbolPrices = trading.symbolPrices || {};
+          trading.symbolPrices[symbol] = {
             price,
+            ts: payload?.ts || payload?.updatedAt || Date.now(),
             bid: Number(payload?.bid) > 0 ? Number(payload.bid) : null,
-            ask: Number(payload?.ask) > 0 ? Number(payload.ask) : null,
-            ts: payload?.ts || Date.now(),
-            updatedAt: payload?.updatedAt || new Date().toISOString()
+            ask: Number(payload?.ask) > 0 ? Number(payload.ask) : null
           };
-          const rows = Array.isArray(state.quotes) ? state.quotes.slice() : [];
-          const key = toPriceSymbol(symbol);
-          const index = rows.findIndex((item) => toPriceSymbol(item?.symbol) === key);
-          if (index >= 0) rows[index] = { ...rows[index], ...quote };
-          else rows.push(quote);
-          state.quotes = rows;
-          TR.symbolPrices = TR.symbolPrices || {};
-          TR.symbolPrices[symbol] = { price, ts: quote.ts, bid: quote.bid, ask: quote.ask };
-          refreshOpenPositionsPnlFromQuotes();
-          renderPositions();
-          updateOverviewSummary();
         } catch (error) {
-          warn('socket price update failed', error);
+          warn('socket price cache update failed', error);
         }
       });
 
@@ -2189,15 +2188,6 @@ if (window.__LEONES_BOOTED__) {
 
         window.__LEONES_SESSION_VIEW_DONE__ = true;
         showPrivateFull(u);
-        initSocket(true);
-
-        if (typeof loadAccount === 'function') {
-          loadAccount().catch(() => {});
-        }
-
-        if (typeof fetchPositions === 'function') {
-          fetchPositions().catch(() => {});
-        }
       } else {
         restorePublicHeader();
       }
@@ -2538,8 +2528,6 @@ if (window.__LEONES_BOOTED__) {
           if (typeof window.startBrokerUI === 'function') {
             window.startBrokerUI({ user: safeParseJSON(localStorage.getItem(SESSION_KEY) || null, {}) || {} }).catch?.(() => {});
           }
-          loadAccount().catch(() => {});
-          fetchPositions().catch(() => {});
         }
       } catch (e) {}
     });
@@ -2579,11 +2567,7 @@ if (window.__LEONES_BOOTED__) {
         }
       } catch (e) {}
 
-      if (getSavedToken()) {
-        if (typeof loadAccount === 'function') loadAccount().catch(() => {});
-        if (typeof fetchPositions === 'function') fetchPositions().catch(() => {});
-        if (typeof initSocket === 'function') initSocket(true);
-      }
+      // restoreSessionOnLoad ya inicializa una sola vez la cuenta, las posiciones y el socket.
     } catch (e) {
       console.error('Unified script init error', e);
     }
@@ -3876,8 +3860,17 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     marketFilter: 'All',
     marketSearch: '',
     lastChartSymbol: null,
-    pollTimer: null
+    pollTimer: null,
+    initPromise: null
   };
+
+  let marketsLoadPromise = null;
+  let quotesLoadPromise = null;
+  let accountLoadPromise = null;
+  let positionsLoadPromise = null;
+  let backendRefreshPromise = null;
+  let marketsLoadedAt = 0;
+  let quotesLoadedAt = 0;
 
   const log = (...a) => { try { console.log('[BROKER-EXT2-REAL]', ...a); } catch (e) {} };
   const warn = (...a) => { try { console.warn('[BROKER-EXT2-REAL]', ...a); } catch (e) {} };
@@ -5364,6 +5357,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
 
   function resetTradingState() {
     state.started = false;
+    state.initPromise = null;
     state.markets = [];
     state.quotes = [];
     state.positions = [];
@@ -5505,9 +5499,16 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       };
 
       const ingestQuotes = (payload) => {
-        const arr = asArrayResponse(payload);
+        let arr = asArrayResponse(payload);
         if (!arr.length && payload && typeof payload === 'object') {
-          if (payload.symbol || payload.price !== undefined) arr.push(payload);
+          if (payload.symbol || payload.price !== undefined) {
+            arr = [payload];
+          } else {
+            arr = Object.entries(payload).map(([symbol, value]) => ({
+              symbol,
+              ...(value && typeof value === 'object' ? value : { price: value })
+            }));
+          }
         }
         const normalized = mergeQuotes(arr);
         if (!normalized.length) return;
@@ -5568,7 +5569,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       socket.on('disconnect', r => log('socket disconnected', r));
       socket.on('connect_error', err => warn('socket connect_error', err));
 
-      ['prices_snapshot', 'quotes_snapshot', 'market_quotes', 'price_update', 'ticker', 'symbol_price', 'quotes_update']
+      ['prices_snapshot', 'quotes_snapshot', 'market_quotes', 'price_update', 'price', 'ticker', 'symbol_price', 'quotes_update']
         .forEach(evt => socket.on(evt, ingestQuotes));
 
       ['symbols_update', 'markets_update']
@@ -5769,122 +5770,120 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
   }
 
   async function loadRealMarkets() {
-    const endpoints = [
-      '/market/symbols',
-      '/market/list',
-      '/market/polygon/symbols',
-      '/symbols',
-      '/api/market/symbols',
-      '/api/market/list',
-      '/api/market/polygon/symbols',
-      '/api/symbols'
-    ];
+    if (marketsLoadPromise) return marketsLoadPromise;
+    if (state.markets.length && Date.now() - marketsLoadedAt < 60000) return state.markets;
 
-    const merged = [];
-    for (const ep of endpoints) {
+    marketsLoadPromise = (async () => {
+      let backendRows = [];
       try {
-        const res = await apiFetch(ep).catch(() => null);
-        const arr = asArrayResponse(res);
-        if (arr.length) merged.push(...arr);
-      } catch (e) {}
-    }
+        const res = await apiFetch('/market/polygon/symbols');
+        backendRows = uniqueBySymbol(asArrayResponse(res));
+      } catch (e) {
+        warn('loadRealMarkets', e);
+      }
 
-    const backendRows = uniqueBySymbol(merged);
-    const map = new Map();
-
-    DEFAULT_SYMBOLS.forEach(item => {
-      map.set(String(item.symbol).toUpperCase(), item);
-    });
-
-    backendRows.forEach(item => {
-      const key = String(item.symbol).toUpperCase();
-      map.set(key, {
-        ...(map.get(key) || {}),
-        ...item,
-        market: normalizeMarketName(item.market || inferMarketBySymbol(item.symbol, item.market)),
-        source: item.source || 'proveedor'
+      const map = new Map();
+      DEFAULT_SYMBOLS.forEach(item => {
+        map.set(String(item.symbol).toUpperCase(), item);
       });
-    });
 
-    const all = Array.from(map.values()).sort((a, b) => {
-      const ma = MARKET_ORDER.indexOf(normalizeMarketName(a.market));
-      const mb = MARKET_ORDER.indexOf(normalizeMarketName(b.market));
-      if (ma !== mb) return (ma === -1 ? 999 : ma) - (mb === -1 ? 999 : mb);
-      return String(a.label || a.symbol).localeCompare(String(b.label || b.symbol));
-    });
+      backendRows.forEach(item => {
+        const key = String(item.symbol).toUpperCase();
+        map.set(key, {
+          ...(map.get(key) || {}),
+          ...item,
+          market: normalizeMarketName(item.market || inferMarketBySymbol(item.symbol, item.market)),
+          source: item.source || 'proveedor'
+        });
+      });
 
-    state.markets = all;
-    TR.ALL_SYMBOLS = all;
-    window.__LEONES_MARKETS__ = all;
-    return all;
+      const all = Array.from(map.values()).sort((a, b) => {
+        const ma = MARKET_ORDER.indexOf(normalizeMarketName(a.market));
+        const mb = MARKET_ORDER.indexOf(normalizeMarketName(b.market));
+        if (ma !== mb) return (ma === -1 ? 999 : ma) - (mb === -1 ? 999 : mb);
+        return String(a.label || a.symbol).localeCompare(String(b.label || b.symbol));
+      });
+
+      state.markets = all;
+      TR.ALL_SYMBOLS = all;
+      window.__LEONES_MARKETS__ = all;
+      marketsLoadedAt = Date.now();
+      return all;
+    })();
+
+    try {
+      return await marketsLoadPromise;
+    } finally {
+      marketsLoadPromise = null;
+    }
   }
 
   async function loadRealQuotes() {
-    const endpoints = [
-      '/market/quotes',
-      '/market/latest',
-      '/market/polygon/quotes',
-      '/quotes',
-      '/api/market/quotes',
-      '/api/market/latest',
-      '/api/market/polygon/quotes',
-      '/api/quotes'
-    ];
+    if (quotesLoadPromise) return quotesLoadPromise;
+    if (state.quotes.length && Date.now() - quotesLoadedAt < 3000) return state.quotes;
 
-    const merged = [];
-    for (const ep of endpoints) {
+    quotesLoadPromise = (async () => {
+      let normalized = [];
       try {
-        const res = await apiFetch(ep).catch(() => null);
-        const arr = asArrayResponse(res);
-        if (arr.length) merged.push(...arr);
-      } catch (e) {}
+        const res = await apiFetch('/market/quotes');
+        normalized = mergeQuotes(asArrayResponse(res));
+      } catch (e) {
+        warn('loadRealQuotes', e);
+      }
+
+      if (!normalized.length) return state.quotes;
+
+      state.quotes = normalized;
+      TR.symbolPrices = TR.symbolPrices || {};
+      normalized.forEach(q => {
+        TR.symbolPrices[q.symbol] = { price: q.price, ts: q.ts };
+      });
+
+      const priceMap = {};
+      normalized.forEach(q => {
+        if (q && q.symbol) priceMap[q.symbol] = q.price;
+      });
+      updateTradesPrices(priceMap);
+      refreshOpenPositionsPnlFromQuotes();
+      quotesLoadedAt = Date.now();
+      return normalized;
+    })();
+
+    try {
+      return await quotesLoadPromise;
+    } finally {
+      quotesLoadPromise = null;
     }
-
-    const normalized = mergeQuotes(merged);
-    state.quotes = normalized;
-
-    TR.symbolPrices = TR.symbolPrices || {};
-    normalized.forEach(q => {
-      TR.symbolPrices[q.symbol] = { price: q.price, ts: q.ts };
-    });
-
-    const priceMap = {};
-    normalized.forEach(q => {
-      if (q && q.symbol) priceMap[q.symbol] = q.price;
-    });
-    updateTradesPrices(priceMap);
-    refreshOpenPositionsPnlFromQuotes();
-
-    return normalized;
   }
 
   async function loadAccount() {
-    const endpoints = ['/account', '/me', '/profile', '/api/account', '/api/me', '/api/profile'];
-    for (const ep of endpoints) {
+    if (accountLoadPromise) return accountLoadPromise;
+
+    accountLoadPromise = (async () => {
       try {
-        const res = await apiFetch(ep).catch(() => null);
-        if (!res) continue;
-        const account = extractAccountSource(res);
+        const data = await apiFetch('/account');
+        if (!data) return null;
+        const account = extractAccountSource(data);
         syncAccountView(account);
         renderBottomPanels();
         renderAccountUI();
         updateOverviewSummary();
         return account;
-      } catch (e) {}
+      } catch (e) {
+        warn('loadAccount', e);
+        return null;
+      }
+    })();
+
+    try {
+      return await accountLoadPromise;
+    } finally {
+      accountLoadPromise = null;
     }
-    return null;
   }
 
-async function loadPositions() {
-  const endpoints = [
-    // /api/positions devuelve las posiciones abiertas anotadas con la cotización actual.
-    // /api/account puede no incluir posiciones y no debe detener esta carga.
-    '/api/positions',
-    '/api/account',
-    '/api/trade/positions',
-    '/positions',
-    '/trade/positions'
-  ];
+async function loadPositionsInternal() {
+  const endpoints = ['/positions'];
 
   for (const ep of endpoints) {
     try {
@@ -5989,6 +5988,7 @@ async function loadPositions() {
 
       state.positions = list;
       TR.positions = list;
+      window.dispatchEvent(new CustomEvent('leones:positionsUpdated', { detail: list }));
 
       if (typeof updateLivePortfolioMetrics === "function") {
         updateLivePortfolioMetrics();
@@ -6009,6 +6009,7 @@ async function loadPositions() {
 
   state.positions = [];
   TR.positions = [];
+  window.dispatchEvent(new CustomEvent('leones:positionsUpdated', { detail: [] }));
 
   if (typeof updateLivePortfolioMetrics === "function") {
     updateLivePortfolioMetrics();
@@ -6023,6 +6024,17 @@ async function loadPositions() {
 
   return [];
 }
+
+  async function loadPositions() {
+    if (positionsLoadPromise) return positionsLoadPromise;
+    positionsLoadPromise = loadPositionsInternal();
+    try {
+      return await positionsLoadPromise;
+    } finally {
+      positionsLoadPromise = null;
+    }
+  }
+
   async function loadMarketsAndQuotes() {
     await loadRealMarkets();
     await loadRealQuotes();
@@ -6045,37 +6057,36 @@ async function loadPositions() {
   }
 
   async function requestBackendRefresh() {
+    if (backendRefreshPromise) return backendRefreshPromise;
+
+    backendRefreshPromise = (async () => {
+      try {
+        await Promise.allSettled([loadMarketsAndQuotes(), loadAccount(), loadPositions()]);
+        const meta = getActiveSymbolMeta();
+        if (meta) requestRealtimeForSymbol(meta);
+        renderMargin();
+        renderPositions();
+        renderSymbolsGrid();
+        renderBottomPanels();
+      } catch (e) {
+        warn('requestBackendRefresh', e);
+      }
+    })();
+
     try {
-      await Promise.allSettled([loadMarketsAndQuotes(), loadAccount(), loadPositions()]);
-      const meta = getActiveSymbolMeta();
-      if (meta) requestRealtimeForSymbol(meta);
-      renderMargin();
-      renderPositions();
-      renderSymbolsGrid();
-      renderBottomPanels();
-    } catch (e) {
-      warn('requestBackendRefresh', e);
+      return await backendRefreshPromise;
+    } finally {
+      backendRefreshPromise = null;
     }
   }
 
   async function requestRealtimeForSymbol(meta = null) {
     try {
-      const socket = window.__LEONES_SOCKET__?.socket || window.__LEONES_TRADING_SOCKET__ || null;
-      if (!socket || typeof socket.emit !== 'function') return;
+      const socket = window.__LEONES_SOCKET__?.socket || null;
+      if (!socket || typeof socket.emit !== 'function' || !socket.connected) return;
       const resolved = meta || getActiveSymbolMeta();
       if (!resolved) return;
-
-      const symbol = resolved.symbol;
-      const tvSymbol = resolved.tvSymbol || symbol;
-
-      socket.emit('request_orderbook', { symbol, tvSymbol });
-      socket.emit('subscribe_symbol', { symbol, tvSymbol });
-      socket.emit('subscribe_prices', { symbols: [symbol, tvSymbol].filter(Boolean) });
-      socket.emit('request_prices', { symbols: [symbol, tvSymbol].filter(Boolean) });
-      socket.emit('request_account');
-      socket.emit('request_positions');
-      socket.emit('request_symbols');
-      socket.emit('request_prices_snapshot');
+      socket.emit('subscribe', { symbol: resolved.symbol, kind: 'trades' });
     } catch (e) {
       warn('requestRealtimeForSymbol', e);
     }
@@ -6642,15 +6653,16 @@ async function loadPositions() {
     state.pollTimer = setInterval(() => {
       try {
         if (!isLoggedIn()) return;
-        loadAccount().catch(() => {});
-        loadPositions().catch(() => {});
-        loadRealQuotes().then(() => {
+        const socket = window.__LEONES_SOCKET__?.socket || null;
+        if (socket?.connected) return;
+
+        Promise.allSettled([loadAccount(), loadPositions(), loadRealQuotes()]).then(() => {
           renderSymbolsGrid();
           const meta = getActiveSymbolMeta();
           if (meta) renderSymbolDetails(meta);
-        }).catch(() => {});
+        });
       } catch (e) {}
-    }, 7000);
+    }, 15000);
   }
 
   function stopAutoRefresh() {
@@ -6694,74 +6706,80 @@ async function loadPositions() {
 
   async function initTradingUI(context = {}) {
     if (!isLoggedIn()) return null;
+    if (state.initPromise) return state.initPromise;
+    if (state.started) return true;
 
-    injectUiStyles();
+    const initTask = (async () => {
+      injectUiStyles();
 
-    const root = ensureRoot();
-    if (!root) return null;
+      const root = ensureRoot();
+      if (!root) return null;
 
-    if (!state.started) {
       ensureShell(root);
       state.started = true;
-    }
+      clearMessage();
 
-    clearMessage();
-
-    // El gráfico de Overview arranca sin esperar la carga de saldo e historial de posiciones.
-    const firstOverviewMeta = getActiveSymbolMeta();
-    if (firstOverviewMeta) {
-      state.activeSymbol = firstOverviewMeta.symbol;
-      TR.activeSymbol = firstOverviewMeta.symbol;
-      TR.activeMeta = firstOverviewMeta;
-      renderSymbolDetails(firstOverviewMeta);
-      openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
-        .catch(error => setMessage(error?.message || 'No se pudo cargar el gráfico', 'error'));
-    }
-
-    if (context && context.user && typeof context.user === 'object') {
-      state.account = { ...(state.account || {}), ...context.user };
-      updatePrivateHeaderName(context.user);
-      syncAccountView(context.user);
-    } else {
-      const user = getUser();
-      if (user && Object.keys(user).length) {
-        updatePrivateHeaderName(user);
+      const firstOverviewMeta = getActiveSymbolMeta();
+      if (firstOverviewMeta) {
+        state.activeSymbol = firstOverviewMeta.symbol;
+        TR.activeSymbol = firstOverviewMeta.symbol;
+        TR.activeMeta = firstOverviewMeta;
+        renderSymbolDetails(firstOverviewMeta);
+        openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
+          .catch(error => setMessage(error?.message || 'No se pudo cargar el gráfico', 'error'));
       }
+
+      if (context && context.user && typeof context.user === 'object') {
+        state.account = { ...(state.account || {}), ...context.user };
+        updatePrivateHeaderName(context.user);
+        syncAccountView(context.user);
+      } else {
+        const user = getUser();
+        if (user && Object.keys(user).length) updatePrivateHeaderName(user);
+      }
+
+      bindMenuButtons();
+      bindOrderUi();
+      attachGlobalDelegation();
+      await ensureSocket();
+      bindSocketListeners();
+      createFloatingTradesPanel();
+      startAutoRefresh();
+
+      await requestBackendRefresh();
+      await nextFrame();
+
+      const list = getSymbols();
+      const meta = getActiveSymbolMeta() || list[0] || null;
+
+      if (meta) {
+        state.activeSymbol = meta.symbol;
+        TR.activeSymbol = meta.symbol;
+        TR.activeMeta = meta;
+        renderSymbolDetails(meta);
+        renderBottomPanels();
+
+        await openTradingView(meta, 'leones_ext2_tv_chart_container')
+          .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
+        requestRealtimeForSymbol(meta);
+      } else {
+        setMessage('No hay símbolos disponibles todavía. Revisa la conexión de datos.', 'error');
+      }
+
+      syncOrderFields();
+      return true;
+    })();
+
+    state.initPromise = initTask;
+    try {
+      return await initTask;
+    } catch (e) {
+      state.started = false;
+      throw e;
+    } finally {
+      state.initPromise = null;
     }
-
-    bindMenuButtons();
-    bindOrderUi();
-    attachGlobalDelegation();
-    await ensureSocket();
-    bindSocketListeners();
-    createFloatingTradesPanel();
-    startAutoRefresh();
-
-    await requestBackendRefresh();
-    await nextFrame();
-
-    const list = getSymbols();
-    const meta = getActiveSymbolMeta() || list[0] || null;
-
-    if (meta) {
-      state.activeSymbol = meta.symbol;
-      TR.activeSymbol = meta.symbol;
-      TR.activeMeta = meta;
-
-      renderSymbolDetails(meta);
-      renderBottomPanels();
-
-      await openTradingView(meta, 'leones_ext2_tv_chart_container')
-        .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-      await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
-
-      requestRealtimeForSymbol(meta);
-    } else {
-      setMessage('No hay símbolos disponibles todavía. Revisa la conexión de datos.', 'error');
-    }
-
-    syncOrderFields();
-    return true;
   }
 
   function openTrade(symbol, amount, direction, price) {
@@ -7559,31 +7577,8 @@ function showOnlyPanel(id) {
     container.style.height = "100vh";
   }
 
-  /* =========================
-     🔥 VELAS MÁS FLUIDAS
-  ========================= */
-  let lastQuotesOk = true;
-  let updatingQuotes = false;
-
-  setInterval(async () => {
-    const api = ext();
-
-    if (updatingQuotes) return;
-    if (!api || typeof api.loadRealQuotes !== "function") return;
-
-    updatingQuotes = true;
-
-    try {
-      await api.loadRealQuotes();
-      lastQuotesOk = true;
-    } catch (e) {
-      console.warn("[LEONES] loadRealQuotes error:", e);
-      lastQuotesOk = false;
-    }
-
-    updatingQuotes = false;
-
-  }, 5000);
+  /* Las cotizaciones en vivo llegan por Socket.IO.
+     El respaldo HTTP único se administra en startAutoRefresh cuando el socket está desconectado. */
 
   /* =========================
      🔥 RESPONSIVE
@@ -7846,14 +7841,9 @@ function createFloatingTradesPanel() {
   ========================= */
  async function updateFloatingTradesPanel() {
   try {
-    const res = await fetch("/api/positions", {
-      headers: {
-        "Authorization": "Bearer " + (localStorage.getItem("token") || "")
-      }
-    });
-
-    const data = await res.json();
-    const received = Array.isArray(data) ? data : (data.positions || data.data || data.items || []);
+    const received = Array.isArray(window.__LEONES_TRADING__?.positions)
+      ? window.__LEONES_TRADING__.positions
+      : [];
     const positions = received.filter(p => p && ["OPEN", "open", "Open"].includes(String(p.status || "OPEN")));
 
     const markup = !positions.length ? "Sin operaciones" : positions.map(p => {
@@ -7987,7 +7977,9 @@ function createFloatingTradesPanel() {
   setInterval(checkPrivate, 500);
 
   updateFloatingTradesPanel();
-  setInterval(updateFloatingTradesPanel, 2000);
+  window.addEventListener("leones:positionsUpdated", () => {
+    updateFloatingTradesPanel().catch(() => {});
+  });
 }
 
  /* function updateFloatingTrades() {
@@ -8021,9 +8013,6 @@ function createFloatingTradesPanel() {
     const api = ext();
 
     if (id === "marketPanel") {
-      api.loadRealMarkets?.();
-      api.loadRealQuotes?.();
-
       setTimeout(() => {
         window.renderSymbolsGrid?.();
         keepMarketAlive();
@@ -8032,7 +8021,6 @@ function createFloatingTradesPanel() {
 
     if (id === "tradingPanel") {
       api.openTradingView?.();
-      api.loadRealQuotes?.();
 
       setTimeout(() => {
         fixTrading();
@@ -8106,12 +8094,7 @@ Promise.resolve(waitForBroker()).then(() => {
 
 showPanel("dashboardPanel");
 });
-/* =========================
-   🔥 REFORZAR BOTÓN FLOTANTE
-========================= */
-setInterval(() => {
-  bindMenuButtons();
-}, 1000);
+/* El botón queda enlazado por la inicialización y el MutationObserver. */
 
 });
 
