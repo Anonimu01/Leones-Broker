@@ -800,8 +800,9 @@ function computePositionPnl(position = {}, currentPrice = null) {
 
 function annotatePosition(position = {}) {
   const entryPrice = Number(position.entryPrice ?? position.price ?? position.openPrice ?? 0) || 0;
-  let currentPrice = Number(position.currentPrice);
-  if (!Number.isFinite(currentPrice) || currentPrice <= 0) currentPrice = getCurrentPriceForSymbol(position.symbol);
+  // Preferir siempre la última cotización recibida; currentPrice persistido es solo respaldo.
+  let currentPrice = getCurrentPriceForSymbol(position.symbol);
+  if (!Number.isFinite(currentPrice) || currentPrice <= 0) currentPrice = Number(position.currentPrice);
   if (!Number.isFinite(currentPrice) || currentPrice <= 0) currentPrice = entryPrice;
   const qty = Number(position.qty ?? position.quantity ?? position.amount ?? position.positionSize ?? 0) || 0;
   const side = normalizeSide(position.side || position.direction || position.positionSide);
@@ -1193,13 +1194,14 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
   user.balance = wallet.balanceOwn;
   await user.save();
 
-  position.status = "CLOSED";
-  position.currentPrice = closePx;
-  position.closePrice = closePx;
-  position.realizedPnl = realizedPnl;
-  position.pnl = realizedPnl;
-  position.closedAt = new Date();
-  position.updatedAt = new Date();
+  positionDoc.status = "CLOSED";
+  positionDoc.currentPrice = closePx;
+  positionDoc.closePrice = closePx;
+  positionDoc.realizedPnl = realizedPnl;
+  positionDoc.pnl = realizedPnl;
+  positionDoc.unrealizedPnl = 0;
+  positionDoc.closedAt = new Date();
+  positionDoc.updatedAt = new Date();
   await positionDoc.save();
 
   const tx = await recordTransaction({
