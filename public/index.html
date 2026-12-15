@@ -7465,94 +7465,84 @@ function showOnlyPanel(id) {
   /* =========================
      🔥 ORDEN REAL SIN ERROR
   ========================= */
-function forceTrade(direction) {
+async function forceTrade(direction) {
   const api = ext();
+  const amountInput =
+    document.getElementById("brokerOrderSize") ||
+    document.getElementById("brokerOrderSizeBottom");
+  const amount = Number(amountInput?.value);
+  const side = String(direction || "").toUpperCase() === "SELL" ? "SELL" : "BUY";
 
-  const amountInput = document.getElementById("brokerOrderSize");
-  const amount = parseFloat(amountInput?.value);
-
-  if (!amount || amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) {
     alert("Coloca un monto válido");
-    return;
+    return null;
   }
 
-  const symbol = window.selectedSymbol || api.activeSymbol || window.TR?.activeSymbol;
+  if (window.__LEONES_FORCE_TRADE_PENDING__) {
+    console.warn("[LEONES] Orden ignorada: ya hay una solicitud en curso.");
+    return null;
+  }
 
+  const symbol = api.activeSymbol || window.selectedSymbol || window.TR?.activeSymbol;
   if (!symbol) {
     alert("Selecciona un símbolo");
-    return;
+    return null;
   }
 
-  // 🔥 PRECIO ACTUAL (FIX REAL)
-  const price =
-    api?.prices?.[symbol] ??
-    api?.lastPrice ??
-    null;
+  window.__LEONES_FORCE_TRADE_PENDING__ = true;
+  LAST_AMOUNT = String(amount);
 
-  if (!price) {
-    console.warn("⚠️ Precio no disponible, usando entry temporal");
-  }
+  try {
+    console.log("🚀 Enviando orden USD:", { symbol, side, marginAmountUsd: amount });
 
-  const payload = {
-    symbol: symbol,
-    side: direction,
-    qty: amount,
-    entryPrice: price || 0 // 🔥 evita que falle el backend y el pnl
-  };
-
-  console.log("🚀 Enviando orden:", payload);
-
-  api.placeOrder?.(payload);
-
-  /* =========================
-     🔥 FETCH CORRECTO (AQUÍ DENTRO)
-  ========================= */
-  fetch("/api/trade/open", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer " + (localStorage.getItem("token") || "")
-    },
-    body: JSON.stringify({
-      symbol: symbol,
-      side: direction,
-      qty: amount,
-      entryPrice: price || 0
-    })
-  })
-  .then(async res => {
-    const data = await res.json();
-    console.log("📩 RESPUESTA BACKEND:", data);
-
-    if (!res.ok) {
-      console.error("❌ ERROR 400:", data);
-      alert(data?.message || "Error al abrir la operación");
-      return;
+    let result;
+    if (typeof api.placeOrder === "function") {
+      // El módulo toma el monto del ticket y lo transmite como marginAmountUsd.
+      // Se pasa únicamente el lado y se realiza un solo envío.
+      result = await api.placeOrder(side);
+    } else if (typeof window.placeBrokerOrder === "function") {
+      result = await window.placeBrokerOrder({
+        symbol,
+        side,
+        marginAmountUsd: amount,
+        positionSize: amount
+      });
+    } else {
+      throw new Error("El módulo de órdenes todavía no está disponible");
     }
 
-    console.log("✅ ORDEN ABIERTA CORRECTAMENTE");
-  })
-  .catch(err => {
-    console.error("❌ ERROR FETCH:", err);
-  });
+    if (!result || result.ok !== true) {
+      const detail = result?.data?.message ||
+        result?.data?.error ||
+        result?.message ||
+        result?.error;
+      throw new Error(detail || "El servidor no confirmó la apertura de la operación");
+    }
 
-  LAST_AMOUNT = amountInput.value;
-  restoreAmount();
+    console.log("✅ ORDEN ABIERTA CORRECTAMENTE:", result);
+    return result;
+  } catch (error) {
+    console.error("[LEONES] Error al abrir operación:", error);
+    alert(error?.message || "No se pudo abrir la operación");
+    return null;
+  } finally {
+    window.__LEONES_FORCE_TRADE_PENDING__ = false;
+    restoreAmount();
+  }
 }
 
 /* =========================
    🔥 BOTONES BUY / SELL
 ========================= */
 document.addEventListener("click", (e) => {
-  if (e.target.matches('[data-action="buy"]')) {
-    e.preventDefault();
-    forceTrade("buy");
-  }
+  const buyButton = e.target.closest?.('[data-action="buy"]');
+  const sellButton = e.target.closest?.('[data-action="sell"]');
+  const button = buyButton || sellButton;
+  if (!button) return;
 
-  if (e.target.matches('[data-action="sell"]')) {
-    e.preventDefault();
-    forceTrade("sell");
-  }
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  forceTrade(buyButton ? "BUY" : "SELL");
 }, true);
  /* =========================
      🔥 PANEL FLOTANTE TRADES — NIVEL DIOS
