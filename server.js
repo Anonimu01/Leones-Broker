@@ -66,7 +66,7 @@ app.get("/dashboard.html", (req, res) => {
   });
 });
 
-// La conexión se inicia al final del archivo, antes de abrir el puerto HTTP.
+connectDB();
 
 mongoose.connection.on("connected", () => {
   console.log("✅ MongoDB conectado. DB:", mongoose.connection.name);
@@ -3046,10 +3046,7 @@ app.get("*", (req, res) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 
-// MongoDB debe estar lista antes de aceptar peticiones de la aplicación.
-// Así evitamos que las primeras consultas queden en espera dentro de Mongoose.
-await connectDB();
-
+// El puerto se abre inmediatamente; la conexión a MongoDB continúa en paralelo.
 const server = httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Server running on ${PORT}`);
   console.log("ENV STATUS:");
