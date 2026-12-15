@@ -2171,14 +2171,14 @@ app.post("/api/trade/open", async (req, res) => {
     }
 
     const side = normalizeSide(body.side);
-    const requestedNotionalUsd = Number(
-      body.positionSize ?? body.notionalUsd ?? body.notional ?? body.amountUsd
+    const requestedMarginUsd = Number(
+      body.marginAmountUsd ?? body.positionSize ?? body.amountUsd
     );
-    const usesUsdNotional = Number.isFinite(requestedNotionalUsd) && requestedNotionalUsd > 0;
-    let qty = usesUsdNotional ? null : normalizeQty(body);
+    const usesUsdMargin = Number.isFinite(requestedMarginUsd) && requestedMarginUsd > 0;
+    let qty = usesUsdMargin ? null : normalizeQty(body);
 
-    if (!side || (!usesUsdNotional && !qty)) {
-      return res.status(400).json({ ok: false, error: "invalid_params", message: "Indica un monto en USD o una cantidad válida." });
+    if (!side || (!usesUsdMargin && !qty)) {
+      return res.status(400).json({ ok: false, error: "invalid_params", message: "Indica el margen en USD o una cantidad válida." });
     }
 
     const wallet = await getWalletDocForUser(user._id);
@@ -2233,38 +2233,40 @@ app.post("/api/trade/open", async (req, res) => {
     const freeMargin = Math.max(balanceOwn + credit + openPnl - legacyMarginNotDebited, 0);
 
     // =========================
-    // USD ORDER SIZE + RISK CALCULATION
+    // MARGIN INPUT + POSITION NOTIONAL IN USD
     // =========================
     const contractSize = getPositionContractSize(symbol);
     let notional = null;
+    let requiredMargin = null;
 
-    if (usesUsdNotional) {
-      // El campo "Monto / tamaño" representa el valor de la posición en USD.
-      // Convertimos ese valor a unidades/lotes del instrumento sin redondearlo
-      // a lotes fijos ni inflar el importe solicitado.
+    if (usesUsdMargin) {
+      // El monto escrito en el ticket es el margen en USD que se reservará.
+      // El apalancamiento amplía el valor nominal de la posición.
+      requiredMargin = requestedMarginUsd;
+      notional = requestedMarginUsd * leverage;
+
       const oneUnitNotionalUsd = calculatePositionNotionalUsd(symbol, 1, price, contractSize);
       if (!Number.isFinite(oneUnitNotionalUsd) || oneUnitNotionalUsd <= 0) {
         return res.status(409).json({
           ok: false,
           error: "usd_conversion_unavailable",
-          message: "No hay una cotización de conversión disponible para calcular el monto en USD.",
+          message: "No hay una cotización de conversión disponible para calcular la posición en USD.",
         });
       }
-      qty = Number((requestedNotionalUsd / oneUnitNotionalUsd).toFixed(12));
-      notional = requestedNotionalUsd;
+      qty = Number((notional / oneUnitNotionalUsd).toFixed(12));
     } else {
       notional = calculatePositionNotionalUsd(symbol, qty, price, contractSize);
+      requiredMargin = notional / leverage;
     }
 
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(notional) || notional <= 0) {
+    if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(notional) || notional <= 0 ||
+        !Number.isFinite(requiredMargin) || requiredMargin <= 0) {
       return res.status(409).json({
         ok: false,
         error: "usd_conversion_unavailable",
         message: "No se pudo convertir el tamaño de la operación a USD.",
       });
     }
-
-    const requiredMargin = notional / leverage;
 
     // Solo se rechaza cuando el margen real en dólares supera el margen libre
     // de esta cuenta. No se compara el notional completo contra el saldo.
