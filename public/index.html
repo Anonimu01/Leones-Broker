@@ -4305,9 +4305,18 @@ if (DEFAULT_SYMBOLS.length !== 400) {
 
   function ensureTradingViewScript() {
     if (window.TradingView && typeof window.TradingView.widget === 'function') return Promise.resolve(true);
-    if (document.querySelector('script[data-leones-tv="1"]')) return Promise.resolve(true);
+    if (window.__LEONES_TV_SCRIPT_PROMISE__) return window.__LEONES_TV_SCRIPT_PROMISE__;
 
-    return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-leones-tv="1"]');
+    if (existing) {
+      window.__LEONES_TV_SCRIPT_PROMISE__ = new Promise((resolve, reject) => {
+        existing.addEventListener('load', () => resolve(true), { once: true });
+        existing.addEventListener('error', () => reject(new Error('No se pudo cargar TradingView')), { once: true });
+      });
+      return window.__LEONES_TV_SCRIPT_PROMISE__;
+    }
+
+    window.__LEONES_TV_SCRIPT_PROMISE__ = new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = 'https://s3.tradingview.com/tv.js';
       s.async = true;
@@ -4315,7 +4324,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       s.onload = () => resolve(true);
       s.onerror = () => reject(new Error('No se pudo cargar TradingView'));
       document.head.appendChild(s);
+    }).catch(error => {
+      window.__LEONES_TV_SCRIPT_PROMISE__ = null;
+      throw error;
     });
+    return window.__LEONES_TV_SCRIPT_PROMISE__;
   }
 
   function getSymbols() {
@@ -4480,6 +4493,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
 
     renderAccountUI();
     renderMargin();
+    updateOverviewSummary();
     return safeAccount;
   }
 
@@ -4955,58 +4969,74 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
   const container = brokerRoot?.querySelector(`#${containerId}`) || document.getElementById(containerId);
   if (!container) throw new Error('No existe el contenedor del gráfico');
 
-  container.innerHTML = '';
-  await ensureTradingViewScript();
+  // Cada contenedor conserva su propio gráfico y reutiliza cargas concurrentes.
+  if (container.dataset.leonesChartSymbol === symbol) {
+    if (container.dataset.leonesChartReady === '1') return symbol;
+    if (container.__leonesChartPromise) return container.__leonesChartPromise;
+  }
 
-  // 🌐 RESET GLOBALS
-  window.tvSymbol = null;
-  window.tvPrice = null;
+  container.dataset.leonesChartSymbol = symbol;
+  container.dataset.leonesChartReady = '0';
 
-  // 🔥 SI EXISTE TU INIT PERSONALIZADO
-  if (typeof window.initTradingWidget === 'function') {
-    try {
-      const widget = window.initTradingWidget(symbol, containerId);
+  const chartPromise = (async () => {
+    container.replaceChildren();
+    await ensureTradingViewScript();
 
-      // 🔥 CONECTAR SYNC
-      if (widget) connectTradingView(widget);
+    window.tvSymbol = null;
+    window.tvPrice = null;
 
-      state.lastChartSymbol = symbol;
-      return symbol;
-    } catch (e) {
-      warn('window.initTradingWidget failed', e);
+    if (typeof window.initTradingWidget === 'function') {
+      try {
+        const customWidget = window.initTradingWidget(symbol, containerId);
+        if (customWidget) connectTradingView(customWidget);
+        state.lastChartSymbol = symbol;
+        window.selectedSymbol = symbol;
+        container.dataset.leonesChartReady = '1';
+        return symbol;
+      } catch (e) {
+        warn('window.initTradingWidget failed', e);
+      }
+    }
+
+    if (!window.TradingView || typeof window.TradingView.widget !== 'function') {
+      throw new Error('TradingView no está disponible');
+    }
+
+    const widget = new TradingView.widget({
+      autosize: true,
+      symbol,
+      interval: '5',
+      timezone: 'Etc/UTC',
+      theme: 'dark',
+      style: '1',
+      locale: 'es',
+      enable_publishing: false,
+      allow_symbol_change: true,
+      container_id: container.id,
+      hide_side_toolbar: false,
+      withdateranges: true,
+      save_image: false
+    });
+
+    connectTradingView(widget);
+    state.lastChartSymbol = symbol;
+    window.selectedSymbol = symbol;
+    container.dataset.leonesChartReady = '1';
+    return symbol;
+  })();
+
+  container.__leonesChartPromise = chartPromise;
+  try {
+    return await chartPromise;
+  } catch (error) {
+    delete container.dataset.leonesChartSymbol;
+    delete container.dataset.leonesChartReady;
+    throw error;
+  } finally {
+    if (container.__leonesChartPromise === chartPromise) {
+      delete container.__leonesChartPromise;
     }
   }
-
-  if (!window.TradingView || typeof window.TradingView.widget !== 'function') {
-    throw new Error('TradingView no está disponible');
-  }
-
-  // 🔥 CREAR WIDGET
-  const widget = new TradingView.widget({
-    autosize: true,
-    symbol,
-    interval: '5',
-    timezone: 'Etc/UTC',
-    theme: 'dark',
-    style: '1',
-    locale: 'es',
-    enable_publishing: false,
-    allow_symbol_change: true,
-    container_id: container.id,
-    hide_side_toolbar: false,
-    withdateranges: true,
-    save_image: false
-  });
-
-  // 🔥 🔥 🔥 CLAVE: CONECTAR TRADINGVIEW
-  connectTradingView(widget);
-
-  state.lastChartSymbol = symbol;
-
-  // 🔥 GUARDAR TAMBIÉN COMO FALLBACK GLOBAL
-  window.selectedSymbol = symbol;
-
-  return symbol;
 }
 
   function selectSymbol(meta, options = {}) {
@@ -5687,6 +5717,8 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
         const account = extractAccountSource(res);
         syncAccountView(account);
         renderBottomPanels();
+        renderAccountUI();
+        updateOverviewSummary();
         return account;
       } catch (e) {}
     }
@@ -5790,7 +5822,7 @@ async function loadPositions() {
       }
 
       renderPositions();
-      renderBottomPanels();
+      updateOverviewSummary();
 
       if (typeof updateFloatingTradesPanel === "function") {
         updateFloatingTradesPanel();
@@ -5810,7 +5842,7 @@ async function loadPositions() {
   }
 
   renderPositions();
-  renderBottomPanels();
+  updateOverviewSummary();
 
   if (typeof updateFloatingTradesPanel === "function") {
     updateFloatingTradesPanel();
@@ -5876,38 +5908,62 @@ async function loadPositions() {
     }
   }
 
+  function updateOverviewSummary() {
+    const account = state.account || {};
+    const positions = Array.isArray(state.positions) ? state.positions : [];
+    const openPositions = positions.filter(position => !isClosedPosition(position));
+    const positionsPnl = openPositions.reduce((total, position) => {
+      const value = Number(position.unrealizedPnl ?? position.pnl ?? position.profit ?? position.profitLoss ?? 0);
+      return total + (Number.isFinite(value) ? value : 0);
+    }, 0);
+    const firstNumber = (...values) => {
+      for (const value of values) {
+        if (value === null || value === undefined || value === '') continue;
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return NaN;
+    };
+
+    const balance = firstNumber(account.balanceOwn, account.balance, account.bal, account.walletBalance, account.deposit, account.funds);
+    const equity = firstNumber(account.equity, account.totalEquity, balance);
+    const margin = firstNumber(account.marginUsed, account.margin, account.usedMargin);
+    const free = firstNumber(account.freeMargin, account.availableBalance, balance);
+    const pnl = firstNumber(account.openPnl, account.unrealizedPnl, account.pnl, positionsPnl);
+    const reservedFromPositions = openPositions.reduce((total, position) => {
+      const value = Number(position.marginReserved ?? position.reservedMargin ?? position.margin ?? 0);
+      return total + (Number.isFinite(value) ? value : 0);
+    }, 0);
+    const invested = Number.isFinite(margin) && margin > 0 ? margin : reservedFromPositions;
+
+    const setMoney = (id, value) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = Number.isFinite(value) ? formatMoney(value, DEFAULT_CURRENCY) : '--';
+    };
+
+    setMoney('balanceTotal', equity);
+    setMoney('activeInvestments', invested);
+    setMoney('cashAvail', free);
+    setMoney('pnlTotal', pnl);
+    const count = document.getElementById('pos-count');
+    if (count) count.textContent = String(openPositions.length);
+    const topBalance = document.getElementById('bal-usdt-top');
+    if (topBalance) topBalance.textContent = Number.isFinite(balance) ? formatNumber(balance, 2) : '--';
+    const pnlCard = document.getElementById('pnlTotal');
+    if (pnlCard && Number.isFinite(pnl)) pnlCard.style.color = pnl >= 0 ? '#00d68f' : '#ff5b6b';
+  }
+
   function renderBottomPanels() {
     const meta = getActiveSymbolMeta();
     const quote = meta ? currentQuote(meta.symbol) : null;
     const activePrice = quote?.price ?? TR.symbolPrices?.[meta?.symbol]?.price ?? null;
 
-    const dashboardPanel = document.getElementById('dashboardPanel');
-    if (dashboardPanel) {
-      dashboardPanel.innerHTML = `
-        <div style="padding:16px;border:1px solid rgba(255,255,255,.06);border-radius:16px;background:#0b0b0b;color:#fff;">
-          <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
-            <div>
-              <div style="font-size:18px;font-weight:900;">Inicio</div>
-              <div style="opacity:.75;font-size:13px;margin-top:3px;">Resumen en tiempo real</div>
-            </div>
-            <span id="brokerUserBadgeBottom" style="padding:8px 10px;border-radius:999px;background:rgba(255,255,255,.05);font-weight:700;">--</span>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px;">
-            <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);"><div style="opacity:.7;font-size:12px;">Saldo</div><div id="brokerBalanceBadgeBottom" style="font-weight:900;margin-top:4px;">--</div></div>
-            <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);"><div style="opacity:.7;font-size:12px;">Apalancamiento</div><div id="brokerLeverageBadgeBottom" style="font-weight:900;margin-top:4px;">--</div></div>
-            <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);"><div style="opacity:.7;font-size:12px;">Operativo</div><div id="brokerOperatingBadgeBottom" style="font-weight:900;margin-top:4px;">--</div></div>
-            <div style="padding:12px;border-radius:12px;background:rgba(255,255,255,.04);"><div style="opacity:.7;font-size:12px;">Margen</div><div id="brokerMarginBadgeBottom" style="font-weight:900;margin-top:4px;">--</div></div>
-          </div>
-          <div style="margin-top:12px;opacity:.8;font-size:13px;">
-            Símbolo activo: <strong>${escapeHtml(meta ? meta.label : '--')}</strong>
-            ${meta ? ` · Precio: <strong>${activePrice !== null && activePrice !== undefined ? formatNumber(activePrice) : '--'}</strong>` : ''}
-          </div>
-        </div>
-      `;
-    }
+    // Overview conserva su HTML original; solo se actualizan sus valores.
+    updateOverviewSummary();
 
     const marketPanel = document.getElementById('marketPanel') || document.getElementById('marketsPanel');
-    if (marketPanel) {
+    if (marketPanel && marketPanel.dataset.leonesBottomBuilt !== '1') {
       marketPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -5933,10 +5989,11 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      marketPanel.dataset.leonesBottomBuilt = '1';
     }
 
     const tradingPanel = document.getElementById('tradingPanel');
-    if (tradingPanel) {
+    if (tradingPanel && tradingPanel.dataset.leonesBottomBuilt !== '1') {
       tradingPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6006,10 +6063,11 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      tradingPanel.dataset.leonesBottomBuilt = '1';
     }
 
     const positionsPanel = document.getElementById('positionsPanel');
-    if (positionsPanel) {
+    if (positionsPanel && positionsPanel.dataset.leonesBottomBuilt !== '1') {
       positionsPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6019,10 +6077,11 @@ async function loadPositions() {
           <div id="brokerPositionsListBottom" style="display:grid;gap:8px;"></div>
         </section>
       `;
+      positionsPanel.dataset.leonesBottomBuilt = '1';
     }
 
     const assetsPanel = document.getElementById('assetsPanel');
-    if (assetsPanel) {
+    if (assetsPanel && assetsPanel.dataset.leonesBottomBuilt !== '1') {
       assetsPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
@@ -6041,7 +6100,10 @@ async function loadPositions() {
           </div>
         </section>
       `;
+      assetsPanel.dataset.leonesBottomBuilt = '1';
     }
+
+    updateOverviewSummary();
   }
 
   function ensureShell(root) {
@@ -6449,6 +6511,17 @@ async function loadPositions() {
 
     clearMessage();
 
+    // El gráfico de Overview arranca sin esperar la carga de saldo e historial de posiciones.
+    const firstOverviewMeta = getActiveSymbolMeta();
+    if (firstOverviewMeta) {
+      state.activeSymbol = firstOverviewMeta.symbol;
+      TR.activeSymbol = firstOverviewMeta.symbol;
+      TR.activeMeta = firstOverviewMeta;
+      renderSymbolDetails(firstOverviewMeta);
+      openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
+        .catch(error => setMessage(error?.message || 'No se pudo cargar el gráfico', 'error'));
+    }
+
     if (context && context.user && typeof context.user === 'object') {
       state.account = { ...(state.account || {}), ...context.user };
       updatePrivateHeaderName(context.user);
@@ -6482,10 +6555,9 @@ async function loadPositions() {
       renderSymbolDetails(meta);
       renderBottomPanels();
 
-      if (!state.lastChartSymbol || state.lastChartSymbol !== meta.tvSymbol) {
-        await openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
-      }
+      await openTradingView(meta, 'leones_ext2_tv_chart_container')
+        .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+      await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
 
       requestRealtimeForSymbol(meta);
     } else {
@@ -7234,7 +7306,8 @@ function showOnlyPanel(id) {
       const original = document.getElementById("brokerSymbolsGrid");
       const copy = document.querySelector("#marketClone #brokerSymbolsGrid");
       if (original && copy) {
-        copy.innerHTML = original.innerHTML;
+        const nextMarkup = original.innerHTML;
+        if (copy.innerHTML !== nextMarkup) copy.innerHTML = nextMarkup;
       }
     }, 200);
   }
