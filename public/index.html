@@ -4800,7 +4800,13 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       : list.map((p, idx) => {
           const symbol = p.symbol || p.s || '--';
           const side = p.side || p.direction || '--';
-          const size = p.notionalUsd ?? p.notional ?? p.size ?? p.quantity ?? p.qty ?? p.amount ?? null;
+          const notionalUsd = Number(p.notionalUsd);
+          const hasNotionalUsd = Number.isFinite(notionalUsd) && notionalUsd > 0;
+          const size = p.size ?? p.quantity ?? p.qty ?? p.amount ?? null;
+          const sizeLabel = hasNotionalUsd ? 'Size USD' : 'Size';
+          const sizeDisplay = hasNotionalUsd
+            ? formatMoney(notionalUsd, DEFAULT_CURRENCY)
+            : (size === null || size === undefined || size === '' ? '--' : formatNumber(size));
           const entry = p.entryPrice ?? p.price ?? p.avgPrice ?? null;
           const pnl = p.unrealizedPnl ?? p.pnl ?? p.profitLoss ?? null;
           const pnlNumber = pnl === null || pnl === undefined || pnl === '' ? NaN : Number(pnl);
@@ -4825,7 +4831,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
                 }
               </div>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;font-size:12px;opacity:.92;">
-                <div>Size USD: ${size === null || size === undefined || size === '' ? '--' : formatMoney(Number(size), DEFAULT_CURRENCY)}</div>
+                <div>${sizeLabel}: ${sizeDisplay}</div>
                 <div>Entry: ${entry === null || entry === undefined || entry === '' ? '--' : formatNumber(entry)}</div>
                 <div style="font-weight:900;color:${pnlColor};">P/L: ${pnlDisplay}</div>
               </div>
