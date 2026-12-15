@@ -7518,9 +7518,16 @@ function showOnlyPanel(id) {
   }
 
   function observeChanges() {
+    let updateScheduled = false;
     const observer = new MutationObserver(() => {
-      keepMarketAlive();
-      bindMenuButtons();
+      // Agrupa mutaciones del DOM en un solo trabajo por frame.
+      if (updateScheduled) return;
+      updateScheduled = true;
+      requestAnimationFrame(() => {
+        updateScheduled = false;
+        keepMarketAlive();
+        bindMenuButtons();
+      });
     });
 
     observer.observe(document.body, {
@@ -7559,31 +7566,8 @@ function showOnlyPanel(id) {
     container.style.height = "100vh";
   }
 
-  /* =========================
-     🔥 VELAS MÁS FLUIDAS
-  ========================= */
-  let lastQuotesOk = true;
-  let updatingQuotes = false;
-
-  setInterval(async () => {
-    const api = ext();
-
-    if (updatingQuotes) return;
-    if (!api || typeof api.loadRealQuotes !== "function") return;
-
-    updatingQuotes = true;
-
-    try {
-      await api.loadRealQuotes();
-      lastQuotesOk = true;
-    } catch (e) {
-      console.warn("[LEONES] loadRealQuotes error:", e);
-      lastQuotesOk = false;
-    }
-
-    updatingQuotes = false;
-
-  }, 5000);
+  // Las cotizaciones ya se actualizan desde startAutoRefresh() y Socket.IO.
+  // Se elimina este segundo sondeo de 5 s para no duplicar peticiones ni renders.
 
   /* =========================
      🔥 RESPONSIVE
@@ -8105,12 +8089,7 @@ Promise.resolve(waitForBroker()).then(() => {
 
 showPanel("dashboardPanel");
 });
-/* =========================
-   🔥 REFORZAR BOTÓN FLOTANTE
-========================= */
-setInterval(() => {
-  bindMenuButtons();
-}, 1000);
+/* Los botones se enlazan al iniciar y cuando el observador detecta elementos nuevos. */
 
 });
 
