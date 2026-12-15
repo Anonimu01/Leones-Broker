@@ -7548,9 +7548,15 @@ function showOnlyPanel(id) {
   }
 
   function observeChanges() {
+    let scheduledFrame = 0;
     const observer = new MutationObserver(() => {
-      keepMarketAlive();
-      bindMenuButtons();
+      // Coalesce bursts of DOM changes into one maintenance pass per frame.
+      if (scheduledFrame) return;
+      scheduledFrame = requestAnimationFrame(() => {
+        scheduledFrame = 0;
+        keepMarketAlive();
+        bindMenuButtons();
+      });
     });
 
     observer.observe(document.body, {
