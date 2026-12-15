@@ -7497,12 +7497,25 @@ function showOnlyPanel(id) {
   /* =========================
      🔥 ESPERAR JS2
   ========================= */
-  function waitForBroker() {
+  function waitForBroker(timeoutMs = 10000) {
     return new Promise(resolve => {
-      const i = setInterval(() => {
-        if (window.__LEONES_BROKER_EXT2 && document.getElementById("brokerSymbolsGrid")) {
-          clearInterval(i);
-          resolve();
+      const startedAt = Date.now();
+      const intervalId = setInterval(() => {
+        const ready = Boolean(
+          window.__LEONES_BROKER_EXT2 &&
+          document.getElementById("brokerSymbolsGrid")
+        );
+
+        if (ready) {
+          clearInterval(intervalId);
+          resolve(true);
+          return;
+        }
+
+        if (Date.now() - startedAt >= timeoutMs) {
+          clearInterval(intervalId);
+          console.warn("[LEONES] Broker market widget did not become ready within the timeout; continuing without blocking the page.");
+          resolve(false);
         }
       }, 200);
     });
