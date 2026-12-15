@@ -1,102 +1,96 @@
 // jobs/risk.job.js
-/**
- * Risk watcher: revisa periódicamente todas las wallets y:
- * - Si marginLevel <= closeThreshold -> cierra todas las posiciones del usuario
- * - Si marginLevel < alertThreshold -> revoca apalancamiento (credit = 0) y genera log
- *
- * Usage:
- *   import { startRiskWatcher, stopRiskWatcher } from "./jobs/risk.job.js";
- *   startRiskWatcher({ intervalMs: 30_000, alertThreshold: 30, closeThreshold: 15 });
- *
- * Nota: este job opera directamente sobre modelos Position y Wallet.
- */
-
+// Vigila el margen por cuenta y liquida las posiciones abiertas una sola vez.
 import Wallet from "../models/wallet.model.js";
 import Position from "../models/position.model.js";
-import mongoose from "mongoose";
 
 let _intervalId = null;
 let _running = false;
+let _busy = false;
 
-export const startRiskWatcher = ({ intervalMs = 30_000, alertThreshold = 30, closeThreshold = 15 } = {}) => {
+function positionPnl(position) {
+  const stored = Number(position.unrealizedPnl ?? position.pnl);
+  if (Number.isFinite(stored)) return stored;
+  const entry = Number(position.entryPrice || 0);
+  const current = Number(position.currentPrice ?? entry);
+  const qty = Number(position.qty || 0);
+  const contract = Number(position.contractSize) > 0 ? Number(position.contractSize) : 1;
+  const side = String(position.side || "BUY").toUpperCase();
+  const sign = side === "SELL" || side === "SHORT" ? -1 : 1;
+  return (current - entry) * qty * contract * sign;
+}
+
+export const startRiskWatcher = ({ intervalMs = 30_000, alertThreshold = 30, closeThreshold = 10 } = {}) => {
   if (_running) return;
   _running = true;
-  console.log(`[RISK JOB] iniciando watcher. interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%`);
+  console.log(`[RISK JOB] watcher iniciado. interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%`);
 
   _intervalId = setInterval(async () => {
+    if (_busy) return;
+    _busy = true;
     try {
-      // obtener todas las wallets donde marginUsed > 0 o credit > 0 (más eficientes)
-      const wallets = await Wallet.find({ $or: [{ marginUsed: { $gt: 0 } }, { credit: { $gt: 0 } }] }).lean();
-
-      for (const w of wallets) {
+      const wallets = await Wallet.find({ marginUsed: { $gt: 0 } }).select("_id user").lean();
+      for (const row of wallets) {
         try {
-          const wallet = await Wallet.findById(w._id);
+          const wallet = await Wallet.findById(row._id);
           if (!wallet) continue;
+          const positions = await Position.find({ user: wallet.user, status: { $in: ["OPEN", "open", "Open"] } });
+          if (!positions.length) continue;
 
-          // obtener posiciones abiertas
-          const positions = await Position.find({ user: wallet.user, status: "OPEN" }).lean();
-
-          // calcular unreal desde posiciones (usar currentPrice o entryPrice)
-          let unreal = 0;
-          for (const p of positions) {
-            const priceNow = Number(p.currentPrice ?? p.entryPrice ?? 0);
-            const entry = Number(p.entryPrice ?? 0);
-            const qty = Number(p.qty ?? 0);
-            const sign = (p.side === "SHORT" || p.side === "SELL") ? -1 : 1;
-            unreal += (priceNow - entry) * qty * sign;
-          }
-
-          const equity = (wallet.balanceOwn || 0) + (wallet.credit || 0) + unreal;
-          const marginUsed = Number(wallet.marginUsed || 0);
+          const openPnl = positions.reduce((sum, p) => sum + positionPnl(p), 0);
+          const marginUsed = positions.reduce((sum, p) => sum + Math.max(0, Number(p.marginReserved) || 0), 0);
+          const debitedMargin = positions.reduce((sum, p) => sum + (p.marginDebited === true ? Math.max(0, Number(p.marginReserved) || 0) : 0), 0);
+          const balanceOwn = Number(wallet.balanceOwn ?? wallet.balance ?? 0) || 0;
+          const credit = Number(wallet.credit || 0);
+          const equity = balanceOwn + debitedMargin + openPnl + credit;
           const marginLevel = marginUsed > 0 ? (equity / marginUsed) * 100 : Infinity;
 
-          // close positions if marginLevel <= closeThreshold
-          if (isFinite(marginLevel) && marginLevel <= closeThreshold) {
-            console.warn(`[RISK JOB] Usuario ${String(wallet.user)} marginLevel=${marginLevel.toFixed(2)}% <= ${closeThreshold}%. Cerrando posiciones...`);
+          wallet.marginUsed = marginUsed;
+          wallet.equity = equity;
+          wallet.freeMargin = Math.max(balanceOwn + openPnl + credit - (marginUsed - debitedMargin), 0);
+          wallet.balance = balanceOwn;
+          await wallet.save();
 
-            // cerrar todas las posiciones (similar a controller closeAllPositions)
-            const openPositions = await Position.find({ user: wallet.user, status: "OPEN" });
-            let totalRealized = 0;
-            for (const pos of openPositions) {
-              const priceNow = Number(pos.currentPrice ?? pos.entryPrice ?? 0);
-              const entry = Number(pos.entryPrice || 0);
-              const qty = Number(pos.qty || 0);
-              const sign = (pos.side === "SHORT" || pos.side === "SELL") ? -1 : 1;
-              const realized = (priceNow - entry) * qty * sign;
-              totalRealized += realized;
-
-              // liberar margin reservado
-              wallet.marginUsed = Math.max(0, (wallet.marginUsed || 0) - (pos.marginReserved || 0));
-              wallet.balanceOwn = (wallet.balanceOwn || 0) + realized;
-
-              pos.status = "CLOSED";
-              pos.realizedPnl = realized;
-              pos.closedAt = new Date();
-              await pos.save();
+          if (Number.isFinite(marginLevel) && marginLevel <= closeThreshold) {
+            let realizedTotal = 0;
+            let releasedMargin = 0;
+            for (const candidate of positions) {
+              // El cambio condicional OPEN -> CLOSED evita liquidaciones dobles.
+              const pos = await Position.findOneAndUpdate(
+                { _id: candidate._id, user: wallet.user, status: { $in: ["OPEN", "open", "Open"] } },
+                { $set: { status: "CLOSED", closePrice: Number(candidate.currentPrice ?? candidate.entryPrice), realizedPnl: positionPnl(candidate), pnl: positionPnl(candidate), unrealizedPnl: 0, closedAt: new Date() } },
+                { new: true }
+              );
+              if (!pos) continue;
+              const pnl = Number(pos.realizedPnl || 0);
+              const reserved = Math.max(0, Number(pos.marginReserved) || 0);
+              realizedTotal += pnl;
+              if (pos.marginDebited === true) releasedMargin += reserved;
             }
+            wallet.balanceOwn = balanceOwn + releasedMargin + realizedTotal;
+            wallet.balance = wallet.balanceOwn;
+            wallet.marginUsed = 0;
+            wallet.equity = wallet.balanceOwn + credit;
+            wallet.freeMargin = Math.max(wallet.balanceOwn + credit, 0);
             await wallet.save();
-            console.log(`[RISK JOB] Cerradas ${openPositions.length} posiciones; realized=${totalRealized}. wallet=${wallet._id}`);
+            console.warn(`[RISK JOB] ${String(wallet.user)} marginLevel=${marginLevel.toFixed(2)}%; cerradas todas las posiciones. realized=${realizedTotal.toFixed(2)} USD`);
             continue;
           }
 
-          // revoke leverage if marginLevel < alertThreshold and user still has credit
-          if (isFinite(marginLevel) && marginLevel < alertThreshold && (wallet.credit || 0) > 0) {
-            console.warn(`[RISK JOB] Usuario ${String(wallet.user)} marginLevel=${marginLevel.toFixed(2)}% < ${alertThreshold}%. Revocando apalancamiento.`);
-            wallet.credit = 0;
-            await wallet.save();
-            // optionally you could notify user (email or push) — hook aquí
-            continue;
+          if (Number.isFinite(marginLevel) && marginLevel <= alertThreshold) {
+            console.warn(`[RISK JOB] ALERTA DE MARGEN ${String(wallet.user)}: ${marginLevel.toFixed(2)}% (umbral ${alertThreshold}%)`);
           }
-
-          // else, everything ok for this wallet
-        } catch (innerErr) {
-          console.error("RISK JOB: error procesando wallet", w._id, innerErr);
+        } catch (err) {
+          console.error("[RISK JOB] error procesando wallet", row._id, err);
         }
       }
     } catch (err) {
-      console.error("RISK JOB error:", err);
+      console.error("[RISK JOB] error general:", err);
+    } finally {
+      _busy = false;
     }
   }, intervalMs);
+  if (_intervalId?.unref) _intervalId.unref();
+  return stopRiskWatcher;
 };
 
 export const stopRiskWatcher = () => {
