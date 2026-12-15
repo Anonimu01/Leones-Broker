@@ -2599,7 +2599,7 @@ if (window.__LEONES_BOOTED__) {
 
   // Restore the authenticated view when the browser returns from its back/forward cache.
   // DOMContentLoaded does not fire again for a page restored from that cache.
-  window.addEventListener('pageshow', (event) => {
+  function refreshPrivateViewOnResume() {
     try {
       if (!getSavedToken()) return;
       const privateWrapper = document.getElementById('privateArea_full');
@@ -2607,17 +2607,36 @@ if (window.__LEONES_BOOTED__) {
 
       if (!privateVisible) {
         restoreSessionOnLoad();
-      } else {
-        const socket = window.__LEONES_SOCKET__?.socket;
-        if (socket && !socket.connected && typeof socket.connect === 'function') socket.connect();
-        const broker = window.__LEONES_BROKER_EXT2;
-        if (typeof broker?.requestBackendRefresh === 'function') {
-          broker.requestBackendRefresh().catch(() => {});
-        }
+        return;
+      }
+
+      const socket = window.__LEONES_SOCKET__?.socket;
+      if (socket && !socket.connected && typeof socket.connect === 'function') socket.connect();
+
+      // Avoid firing a second account/positions refresh when pageshow and tab-resume
+      // happen close together. The refresh remains asynchronous and never blocks paint.
+      const now = Date.now();
+      if (now - (window.__LEONES_LAST_RESUME_REFRESH__ || 0) < 3000) return;
+      window.__LEONES_LAST_RESUME_REFRESH__ = now;
+
+      const broker = window.__LEONES_BROKER_EXT2;
+      if (typeof broker?.requestBackendRefresh === 'function') {
+        broker.requestBackendRefresh().catch(() => {});
       }
     } catch (e) {
-      console.warn('[LEONES] pageshow restore:', e);
+      console.warn('[LEONES] private view resume:', e);
     }
+  }
+
+  window.addEventListener('pageshow', (event) => {
+    // Initial page display is already handled by DOMContentLoaded/load.
+    // Only restore from the back-forward cache here.
+    if (!event.persisted) return;
+    refreshPrivateViewOnResume();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshPrivateViewOnResume();
   });
 
   log('[LEONES] unified script loaded (clean real mode)');
