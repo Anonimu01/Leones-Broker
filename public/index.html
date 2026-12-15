@@ -8096,7 +8096,7 @@ showPanel("dashboardPanel");
 
 });
 
-  // historial de transaccion 
+  // Transaction history: authenticated endpoint, bounded result size and timeout.
 let historyRequestInFlight = null;
 async function loadHistoryPanel(force = false) {
   const tbody = document.getElementById("historyRows");
@@ -8104,12 +8104,11 @@ async function loadHistoryPanel(force = false) {
   if (historyRequestInFlight) return historyRequestInFlight;
 
   historyRequestInFlight = (async () => {
-    let user = {};
-    try { user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}"); } catch (_) {}
-    const userId = user._id || user.id;
-    const token = localStorage.getItem("token") || "";
+    let session = {};
+    try { session = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}"); } catch (_) {}
+    const token = localStorage.getItem("token") || localStorage.getItem("BROKER_TOKEN") || session.token || "";
 
-    if (!userId || !token) {
+    if (!token) {
       tbody.innerHTML = '<tr><td colspan="6" class="muted">No hay sesión activa</td></tr>';
       return;
     }
@@ -8118,14 +8117,20 @@ async function loadHistoryPanel(force = false) {
       tbody.innerHTML = '<tr><td colspan="6" class="muted">Cargando transacciones…</td></tr>';
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetch(`/api/transactions/${encodeURIComponent(userId)}`, {
+      const res = await fetch('/api/transactions?limit=100', {
         headers: { "Authorization": "Bearer " + token },
-        cache: "no-store"
+        cache: "no-store",
+        signal: controller.signal
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const rows = Array.isArray(data) ? data : (Array.isArray(data?.transactions) ? data.transactions : []);
+      const rows = Array.isArray(data) ? data :
+        (Array.isArray(data?.transactions) ? data.transactions :
+        Array.isArray(data?.data) ? data.data :
+        Array.isArray(data?.items) ? data.items : []);
 
       if (!rows.length) {
         tbody.innerHTML = '<tr><td colspan="6" class="muted">Sin transacciones</td></tr>';
@@ -8153,8 +8158,13 @@ async function loadHistoryPanel(force = false) {
       }).join("");
       tbody.dataset.loaded = "1";
     } catch (err) {
-      console.error("❌ Error historial:", err);
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">Error cargando transacciones. Intenta actualizar.</td></tr>';
+      console.error("Error cargando historial:", err);
+      const message = err?.name === "AbortError"
+        ? "La consulta del historial tardó demasiado. Intenta actualizar."
+        : "Error cargando transacciones. Intenta actualizar.";
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">${message}</td></tr>`;
+    } finally {
+      clearTimeout(timeoutId);
     }
   })();
 
