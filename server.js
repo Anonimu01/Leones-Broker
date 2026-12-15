@@ -66,7 +66,7 @@ app.get("/dashboard.html", (req, res) => {
   });
 });
 
-connectDB();
+// La conexión se inicia al final del archivo, antes de abrir el puerto HTTP.
 
 mongoose.connection.on("connected", () => {
   console.log("✅ MongoDB conectado. DB:", mongoose.connection.name);
@@ -1039,8 +1039,10 @@ async function recordTransaction({ user, type, amount = 0, status = "completed",
   }
 }
 
-async function loadTransactionsForUser(userId, limit = 50) {
-  return await Transaction.find({ user: userId }).sort({ createdAt: -1 }).limit(limit).lean().exec().catch(() => []);
+async function loadTransactionsForUser(userId, limit = 50, projection = null) {
+  const query = Transaction.find({ user: userId });
+  if (projection) query.select(projection);
+  return await query.sort({ createdAt: -1 }).limit(limit).lean().exec().catch(() => []);
 }
 
 async function loadOpenPositionsForUser(userId) {
@@ -1205,8 +1207,8 @@ async function safeLoadAllPositionsForUser(userId) {
   }
 }
 
-async function safeLoadTransactionsForUser(userId, limit = 50) {
-  try { return await loadTransactionsForUser(userId, limit); } catch (err) { console.error("safeLoadTransactionsForUser failed:", err); return []; }
+async function safeLoadTransactionsForUser(userId, limit = 50, projection = null) {
+  try { return await loadTransactionsForUser(userId, limit, projection); } catch (err) { console.error("safeLoadTransactionsForUser failed:", err); return []; }
 }
 
 async function safeGetUserFromBearer(req) {
@@ -1965,7 +1967,7 @@ app.get("/api/transactions", async (req, res) => {
     const user = await safeGetUserFromBearer(req);
     if (!user) return res.status(401).json({ ok: false, error: "Unauthorized" });
     const limit = Math.min(Number(req.query.limit || 50) || 50, 200);
-    const transactions = await safeLoadTransactionsForUser(user._id, limit);
+    const transactions = await safeLoadTransactionsForUser(user._id, limit, "_id type amount method status createdAt");
     return res.json({ ok: true, count: transactions.length, transactions, data: transactions, items: transactions });
   } catch (e) {
     console.error("/api/transactions error", e);
@@ -3043,6 +3045,10 @@ app.get("*", (req, res) => {
    ========================= */
 
 const PORT = Number(process.env.PORT) || 3000;
+
+// MongoDB debe estar lista antes de aceptar peticiones de la aplicación.
+// Así evitamos que las primeras consultas queden en espera dentro de Mongoose.
+await connectDB();
 
 const server = httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Server running on ${PORT}`);
