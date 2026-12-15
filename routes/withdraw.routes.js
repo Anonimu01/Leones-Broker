@@ -3,7 +3,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import jwt from "jsonwebtoken";
-import Withdraw from "../models/withdraw.model.js";
+import mongoose from "mongoose";
 
 const router = express.Router();
 
@@ -39,6 +39,45 @@ const upload = multer({
     fileSize: 10 * 1024 * 1024,
   },
 });
+
+// ======================================================
+// MODEL
+// ======================================================
+
+const withdrawSchema = new mongoose.Schema(
+  {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
+    amount: Number,
+
+    account: String,
+
+    bankName: String,
+
+    accountType: String,
+
+    country: String,
+
+    notes: String,
+
+    proofUrl: String,
+
+    status: {
+      type: String,
+      default: "pending",
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+const Withdraw =
+  mongoose.models.Withdraw ||
+  mongoose.model("Withdraw", withdrawSchema);
 
 // ======================================================
 // AUTH
@@ -94,15 +133,12 @@ router.post(
 
       const withdraw = await Withdraw.create({
         userId: user.id,
-        amount: Number(amount),
-        currency: "USD",
-        method: "bank",
+        amount,
         account,
         bankName,
         accountType,
         country,
         notes,
-        note: notes || "",
         proofUrl,
       });
 
