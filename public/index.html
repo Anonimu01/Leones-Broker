@@ -2125,6 +2125,12 @@ if (window.__LEONES_BOOTED__) {
     try {
       clearSession();
       safeDisconnectSocket();
+      const privateWrapper = document.getElementById('privateArea_full');
+      if (privateWrapper) privateWrapper.style.display = 'none';
+      const publicMain = document.getElementById('publicMain');
+      const publicFooter = document.getElementById('publicFooter');
+      if (publicMain) publicMain.style.display = '';
+      if (publicFooter) publicFooter.style.display = '';
       restorePublicHeader();
       dispatchEvent(new CustomEvent('leones:loggedOut'));
     } catch (e) {
@@ -5440,7 +5446,10 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     }
 
     const privateTextIds = [
-      'private-name-full', 'brokerUserBadgeBottom',
+      'private-name-full', 'private-email-full',
+      'brokerUserBadge', 'brokerUserBadgeBottom',
+      'brokerAccountName', 'brokerAccountNameBottom',
+      'brokerAccountEmail', 'brokerAccountEmailBottom',
       'inicioPnlProfit', 'inicioPnlLoss', 'inicioPnlNet',
       'inicioPnlBalance', 'inicioPnlEquity',
       'brokerBalanceBadgeBottom', 'brokerLeverageBadgeBottom',
@@ -5456,6 +5465,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
       const node = document.getElementById(id);
       if (node) node.textContent = '--';
     });
+    document.querySelectorAll('#welcomeUser, .welcomeUser, [data-leones-user-name], [data-user-name], [data-welcome-name]')
+      .forEach(node => { node.textContent = ''; });
 
     ['positions', 'brokerPositions', 'brokerPositionsBottom', 'floatingTradesList']
       .forEach(id => {
