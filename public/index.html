@@ -1904,6 +1904,13 @@ if (window.__LEONES_BOOTED__) {
       const fallbackUser = safeParseJSON(raw, {}) || {};
 
       if (token) {
+        const privateWrapper = document.getElementById('privateArea_full');
+        const privateAlreadyVisible = privateWrapper &&
+          getComputedStyle(privateWrapper).display !== 'none';
+
+        // Mostrar primero la vista guardada; la consulta del servidor no bloquea el render inicial.
+        if (!privateAlreadyVisible) showPrivateFull(fallbackUser);
+
         let realUser = { ...fallbackUser };
 
         try {
@@ -1920,7 +1927,10 @@ if (window.__LEONES_BOOTED__) {
           if (!raw) throw e;
         }
 
-        showPrivateFull(realUser);
+        // La vista ya fue presentada con los datos guardados. Actualizar sus valores
+        // sin volver a inicializar menús, widgets ni el arranque del broker.
+        updatePrivateHeader(realUser);
+        applyAccountToUI(realUser);
         if (typeof initSocket === 'function') initSocket(true);
 
         if (typeof loadAccount === 'function') {
