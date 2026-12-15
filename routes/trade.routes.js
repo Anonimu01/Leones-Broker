@@ -127,7 +127,7 @@ router.post("/close", authMiddleware, async (req, res) => {
 
     // 🔥 BUSCAR PRECIO REAL
     if (!Number.isFinite(price) || price <= 0) {
-      price = getLivePriceSafe(symbol);
+      price = getLivePriceSafe(symbol, req);
     }
 
     // No inventar cotizaciones: el controlador usará el último precio válido guardado
