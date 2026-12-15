@@ -2597,6 +2597,29 @@ if (window.__LEONES_BOOTED__) {
     } catch (e) {}
   });
 
+  // Restore the authenticated view when the browser returns from its back/forward cache.
+  // DOMContentLoaded does not fire again for a page restored from that cache.
+  window.addEventListener('pageshow', (event) => {
+    try {
+      if (!getSavedToken()) return;
+      const privateWrapper = document.getElementById('privateArea_full');
+      const privateVisible = privateWrapper && getComputedStyle(privateWrapper).display !== 'none';
+
+      if (!privateVisible) {
+        restoreSessionOnLoad();
+      } else {
+        const socket = window.__LEONES_SOCKET__?.socket;
+        if (socket && !socket.connected && typeof socket.connect === 'function') socket.connect();
+        const broker = window.__LEONES_BROKER_EXT2;
+        if (typeof broker?.requestBackendRefresh === 'function') {
+          broker.requestBackendRefresh().catch(() => {});
+        }
+      }
+    } catch (e) {
+      console.warn('[LEONES] pageshow restore:', e);
+    }
+  });
+
   log('[LEONES] unified script loaded (clean real mode)');
 }
 </script>
