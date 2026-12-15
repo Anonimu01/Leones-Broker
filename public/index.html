@@ -5080,35 +5080,9 @@ function initChart(widget) {
       window.selectedSymbol = symbolInfo.name;
     });
 
-    let lastSentPrice = null;
-    let pricePushPending = false;
-    setInterval(() => {
-      try {
-        const price = chart._model?.mainSeries?.()?.lastValueData?.lastPrice;
-        const n = Number(price);
-        if (!Number.isFinite(n) || n <= 0) return;
-        window.tvPrice = n;
-        window.lastPrice = n;
-
-        const symbol = String(window.tvSymbol || window.selectedSymbol || "").trim();
-        if (!symbol || pricePushPending || (lastSentPrice !== null && Math.abs(n - lastSentPrice) < 1e-10)) return;
-        const token = localStorage.getItem("token") || localStorage.getItem("BROKER_TOKEN");
-        if (!token) return;
-
-        pricePushPending = true;
-        fetch("/api/market/price", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-          body: JSON.stringify({ symbol, price: n })
-        }).then((response) => {
-          if (response.ok) lastSentPrice = n;
-        }).catch((error) => {
-          console.warn("[LEONES] No se pudo sincronizar el precio del gráfico:", error?.message || error);
-        }).finally(() => {
-          pricePushPending = false;
-        });
-      } catch {}
-    }, 700);
+    // TradingView se mantiene como gráfico visual. El precio operativo y el P/L
+    // provienen del motor interno centralizado del servidor, no del widget.
+    // No se envían precios privados/inestables del gráfico al motor de posiciones.
 
   } catch (e) {
     console.warn("initChart error:", e);
