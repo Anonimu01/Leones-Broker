@@ -2325,16 +2325,6 @@ if (window.__LEONES_BOOTED__) {
           showPrivateFull(user);
           initSocket(true);
 
-          if (typeof loadAccount === 'function') {
-            loadAccount().catch(() => {});
-          }
-
-          try {
-            if (window.loadPositions && typeof window.loadPositions === 'function') {
-              window.loadPositions();
-            }
-          } catch (e) {}
-
           if (typeof window.startBrokerUI === 'function') {
             try { window.startBrokerUI({ user }); } catch (e) {}
           }
@@ -2577,8 +2567,6 @@ if (window.__LEONES_BOOTED__) {
           if (typeof window.startBrokerUI === 'function') {
             window.startBrokerUI({ user: safeParseJSON(localStorage.getItem(SESSION_KEY) || null, {}) || {} }).catch?.(() => {});
           }
-          loadAccount().catch(() => {});
-          fetchPositions().catch(() => {});
         }
       } catch (e) {}
     });
@@ -5416,6 +5404,7 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
     state.positions = [];
     state.account = null;
     state.activeUserId = null;
+    state.initializedUserId = null;
     state.activeSymbol = null;
     state.marketFilter = 'All';
     state.marketSearch = '';
@@ -5473,11 +5462,6 @@ async function openTradingView(meta, containerId = 'tv_chart_container', options
         const node = document.getElementById(id);
         if (node) node.innerHTML = '';
       });
-
-    const historyBody = document.getElementById('historyRows');
-    if (historyBody) historyBody.innerHTML = '';
-    const transactionsBody = document.querySelector('#transactionsTable tbody, #transactions tbody, #transactionHistory tbody');
-    if (transactionsBody) transactionsBody.innerHTML = '';
 
     stopAutoRefresh();
     document.body.classList.remove('leones-menu-open');
@@ -6842,6 +6826,10 @@ async function loadPositions() {
     }
     if (incomingUserId) state.activeUserId = incomingUserId;
 
+    // Multiple login listeners may fire together; only initialize this account once.
+    if (state.started && incomingUserId && state.initializedUserId === incomingUserId) return true;
+    if (incomingUserId) state.initializedUserId = incomingUserId;
+
     injectUiStyles();
 
     const root = ensureRoot();
@@ -8146,10 +8134,8 @@ async function loadHistoryPanel() {
 
   const user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}");
   const userId = user._id || user.id;
-  const requestToken = localStorage.getItem("token") || "";
-  const sessionKey = "BROKERPRO_SESSION_USER";
 
-  if (!userId || !requestToken) {
+  if (!userId) {
     console.warn("❌ userId inválido");
     tbody.innerHTML = `
       <tr><td colspan="6" class="muted">No hay sesión activa</td></tr>
@@ -8165,9 +8151,6 @@ async function loadHistoryPanel() {
     });
 
     const data = await res.json();
-    const currentUser = JSON.parse(localStorage.getItem(sessionKey) || "{}");
-    const currentUserId = String(currentUser._id || currentUser.id || "");
-    if ((localStorage.getItem("token") || "") !== requestToken || currentUserId !== String(userId)) return;
 
     if (!Array.isArray(data) || data.length === 0) {
       tbody.innerHTML = `
