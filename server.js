@@ -120,7 +120,7 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, "public")));
+
 app.use("/uploads", async (req, res, next) => {
   try {
     if (!["GET", "HEAD"].includes(req.method)) {
@@ -171,6 +171,7 @@ app.use("/uploads", async (req, res, next) => {
     return res.status(404).json({ ok: false, error: "file_not_found" });
   }
 }, express.static(path.join(process.cwd(), "uploads"), { fallthrough: false }));
+app.use(express.static(path.join(__dirname, "public")));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5000,
