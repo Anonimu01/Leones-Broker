@@ -2000,6 +2000,34 @@ if (window.__LEONES_BOOTED__) {
       s.on('connect_error', (err) => warn('socket connect_error', err));
       s.on('prices_snapshot', () => {});
       s.on('symbols_update', () => {});
+      s.on('price', (payload) => {
+        try {
+          const symbol = String(payload?.symbol || '').trim().toUpperCase();
+          const price = Number(payload?.price);
+          if (!symbol || !Number.isFinite(price) || price <= 0) return;
+          const quote = {
+            symbol,
+            price,
+            bid: Number(payload?.bid) > 0 ? Number(payload.bid) : null,
+            ask: Number(payload?.ask) > 0 ? Number(payload.ask) : null,
+            ts: payload?.ts || Date.now(),
+            updatedAt: payload?.updatedAt || new Date().toISOString()
+          };
+          const rows = Array.isArray(state.quotes) ? state.quotes.slice() : [];
+          const key = toPriceSymbol(symbol);
+          const index = rows.findIndex((item) => toPriceSymbol(item?.symbol) === key);
+          if (index >= 0) rows[index] = { ...rows[index], ...quote };
+          else rows.push(quote);
+          state.quotes = rows;
+          TR.symbolPrices = TR.symbolPrices || {};
+          TR.symbolPrices[symbol] = { price, ts: quote.ts, bid: quote.bid, ask: quote.ask };
+          refreshOpenPositionsPnlFromQuotes();
+          renderPositions();
+          updateOverviewSummary();
+        } catch (error) {
+          warn('socket price update failed', error);
+        }
+      });
 
       return s;
     } catch (e) {
