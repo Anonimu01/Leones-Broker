@@ -5739,7 +5739,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
   }
 
   // 🔥 REFRESH COMPLETO (POSICIONES + BALANCE REAL)
-  requestBackendRefresh().catch(() => {});
+  await requestBackendRefresh().catch(() => {});
 
   return res;
 }
@@ -5784,7 +5784,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       }
       const account = extractAccountSource(res || {});
       if (account && Object.keys(account).length) syncAccountView(account);
-      requestBackendRefresh().catch(() => {});
+      await requestBackendRefresh().catch(() => {});
       return res;
     }
 
@@ -5806,7 +5806,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       }
       const account = extractAccountSource(res || {});
       if (account && Object.keys(account).length) syncAccountView(account);
-      requestBackendRefresh().catch(() => {});
+      await requestBackendRefresh().catch(() => {});
       return res;
     }
 
@@ -5824,7 +5824,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     const account = extractAccountSource(res || {});
     if (account && Object.keys(account).length) syncAccountView(account);
 
-    requestBackendRefresh().catch(() => {});
+    await requestBackendRefresh().catch(() => {});
     return res;
   }
 
@@ -6586,6 +6586,7 @@ async function loadPositionsInternal() {
           const sym = closeBtn.dataset.symbol;
           const pos = (state.positions || []).find(p => String(p.id || p._id || p.positionId || p.tradeId || '') === String(pid)) || { symbol: sym };
           await closePosition(pos).catch(e => setMessage(e?.message || 'No se pudo cerrar la posición', 'error'));
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
@@ -6609,6 +6610,7 @@ async function loadPositionsInternal() {
             const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
             setMessage(detail || 'No se pudo comprar', 'error');
           }
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
@@ -6620,6 +6622,7 @@ async function loadPositionsInternal() {
             const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
             setMessage(detail || 'No se pudo vender', 'error');
           }
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
