@@ -4453,6 +4453,10 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     }
     ACCOUNT.freeMargin = Math.max(ACCOUNT.equity - ACCOUNT.usedMargin, 0);
     ACCOUNT.marginLevel = ACCOUNT.usedMargin > 0 ? (ACCOUNT.equity / ACCOUNT.usedMargin) * 100 : 100;
+    // El aviso de mantenimiento se activa al 30%; el cierre efectivo al 10%
+    // lo ejecuta el vigilante del servidor sobre la cuenta autenticada.
+    if (ACCOUNT.usedMargin > 0 && ACCOUNT.marginLevel <= 30) startMarginWarning();
+    else stopMarginWarning();
 
     setTextAll(['brokerUserBadge', 'brokerUserBadgeBottom'], name);
     setTextAll(['brokerBalanceBadge', 'brokerBalanceBadgeBottom'], balance !== null && balance !== undefined ? formatMoney(balance, DEFAULT_CURRENCY) : '--');
@@ -5041,6 +5045,7 @@ function initChart(widget) {
   try {
     const chart = widget.activeChart?.();
     if (!chart) return;
+    window.tvSymbol = String(chart.symbol?.() || window.tvSymbol || window.selectedSymbol || "").trim();
 
     chart.onSymbolChanged?.().subscribe(null, (symbolInfo) => {
       window.tvSymbol = symbolInfo.name;
