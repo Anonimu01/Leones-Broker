@@ -37,6 +37,7 @@ import sendEmail from "./utils/sendEmail.js";
 import User from "./models/user.model.js";
 import Wallet from "./models/wallet.model.js";
 import Position from "./models/position.model.js";
+import Withdraw from "./models/withdraw.model.js";
 
 // ======================================================
 // CONFIGURACIÓN SERVIDOR
@@ -120,7 +121,56 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public")));
-app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
+app.use("/uploads", async (req, res, next) => {
+  try {
+    if (!["GET", "HEAD"].includes(req.method)) {
+      return res.status(405).json({ ok: false, error: "method_not_allowed" });
+    }
+
+    const parts = String(req.path || "").split("/").filter(Boolean);
+    if (parts.length !== 2 || !["documents", "withdraws"].includes(parts[0])) {
+      return res.status(404).json({ ok: false, error: "file_not_found" });
+    }
+
+    const filename = path.basename(parts[1]);
+    if (!filename || filename !== parts[1] || filename.includes("..")) {
+      return res.status(404).json({ ok: false, error: "file_not_found" });
+    }
+
+    const requestedUrl = `/uploads/${parts[0]}/${filename}`;
+    const user = await safeGetUserFromBearer(req);
+    const isAdmin = hasAdminAccess(req);
+
+    if (!user && !isAdmin) {
+      return res.status(401).json({ ok: false, error: "authentication_required" });
+    }
+
+    let ownedFile = false;
+    if (user && parts[0] === "documents") {
+      ownedFile = Boolean(await Document.findOne({
+        userId: user._id,
+        documentUrl: requestedUrl,
+      }).select("_id").lean());
+    } else if (user && parts[0] === "withdraws") {
+      ownedFile = Boolean(await Withdraw.findOne({
+        userId: user._id,
+        proofUrl: requestedUrl,
+      }).select("_id").lean());
+    }
+
+    if (!ownedFile && !isAdmin) {
+      // Respuesta igual para archivos ajenos e inexistentes.
+      return res.status(404).json({ ok: false, error: "file_not_found" });
+    }
+
+    res.set("Cache-Control", "private, no-store, max-age=0");
+    res.set("Pragma", "no-cache");
+    return next();
+  } catch (error) {
+    console.error("Private upload access denied:", error?.message || error);
+    return res.status(404).json({ ok: false, error: "file_not_found" });
+  }
+}, express.static(path.join(process.cwd(), "uploads"), { fallthrough: false }));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5000,
@@ -1141,35 +1191,41 @@ async function buildAccountForUser(userDoc) {
 
 function emitStateUpdates(userId, accountPayload = null, positions = null, transaction = null) {
   try {
+    if (!userId) return;
     const account = accountPayload?.account || accountPayload || null;
-    const payload = { userId, account };
-    io.emit("wallet_update", payload);
-    io.emit("account_update", payload);
-    if (Array.isArray(positions)) io.emit("positions_update", { userId, positions });
-    if (transaction) io.emit("transactions_update", { userId, transaction });
-    if (userId) {
-      const room = `user:${String(userId)}`;
-      io.to(room).emit("wallet_update", payload);
-      io.to(room).emit("account_update", payload);
-      if (Array.isArray(positions)) io.to(room).emit("positions_update", { userId, positions });
-      if (transaction) io.to(room).emit("transactions_update", { userId, transaction });
-    }
+    const payload = { account };
+    // Los datos financieros solo se envían a la sala verificada del propietario.
+    const room = `user:${String(userId)}`;
+    io.to(room).emit("wallet_update", payload);
+    io.to(room).emit("account_update", payload);
+    if (Array.isArray(positions)) io.to(room).emit("positions_update", { positions });
+    if (transaction) io.to(room).emit("transactions_update", { transaction });
   } catch (e) {
     console.warn("emitStateUpdates error:", e?.message || e);
   }
 }
 
-async function requireAdmin(req, res, next) {
+function hasAdminAccess(req) {
   try {
     const key = String(req.headers["x-admin-api-key"] || req.headers["x-admin-key"] || "");
-    if (process.env.ADMIN_API_KEY && key && key === process.env.ADMIN_API_KEY) return next();
+    if (process.env.ADMIN_API_KEY && key && key === process.env.ADMIN_API_KEY) return true;
     const auth = req.headers.authorization || req.headers.Authorization || "";
     const token = String(auth).toLowerCase().startsWith("bearer ") ? String(auth).split(" ")[1] : "";
-    if (!token || !process.env.JWT_SECRET) return res.status(401).json({ ok: false, error: "Admin unauthorized" });
+    if (!token || !process.env.JWT_SECRET) return false;
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     const role = String(payload?.role || payload?.type || "").toLowerCase();
-    if (role === "admin" || payload?.isAdmin === true || payload?.admin === true) {
-      req.user = payload;
+    return role === "admin" || payload?.isAdmin === true || payload?.admin === true;
+  } catch {
+    return false;
+  }
+}
+
+async function requireAdmin(req, res, next) {
+  try {
+    if (hasAdminAccess(req)) {
+      const auth = req.headers.authorization || req.headers.Authorization || "";
+      const token = String(auth).toLowerCase().startsWith("bearer ") ? String(auth).split(" ")[1] : "";
+      if (token && process.env.JWT_SECRET) req.user = jwt.verify(token, process.env.JWT_SECRET);
       return next();
     }
     return res.status(401).json({ ok: false, error: "Admin unauthorized" });
@@ -1441,26 +1497,23 @@ async function applyCloseToPosition({ user, positionDoc, currentPrice, source = 
    ====================================================== */
 app.get("/api/transactions/:userId", async (req, res) => {
   try {
-    const { userId } = req.params;
+    const user = await safeGetUserFromBearer(req);
+    if (!user) return res.status(401).json({ ok: false, error: "authentication_required" });
 
-    if (!userId) {
-      return res.status(400).json({
-        ok: false,
-        message: "userId requerido"
-      });
+    const requestedUserId = String(req.params.userId || "");
+    const authenticatedUserId = String(user._id);
+    if (!requestedUserId || requestedUserId !== authenticatedUserId) {
+      return res.status(404).json({ ok: false, error: "resource_not_found" });
     }
 
-    const transactions = await Transaction.find({ user: userId })
-      .sort({ createdAt: -1 });
+    const transactions = await Transaction.find({ user: user._id })
+      .sort({ createdAt: -1 })
+      .lean();
 
-    return res.json(transactions);
-
+    return res.json({ ok: true, count: transactions.length, transactions, data: transactions });
   } catch (err) {
     console.error("❌ ERROR transactions:", err);
-    return res.status(500).json({
-      ok: false,
-      message: "Error interno del servidor"
-    });
+    return res.status(500).json({ ok: false, error: "server_error" });
   }
 });
 
@@ -1496,8 +1549,8 @@ app.post("/api/withdraw/request", async (req, res) => {
       updatedAt: new Date(),
     });
 
-    // Opcional: emitir evento a admin vía socket
-    io.emit("withdraw:new", { withdraw });
+    // Notificación solo para administradores autenticados.
+    io.to("admin").emit("withdraw:new", { withdraw });
 
     return res.json({ ok: true, msg: "Solicitud de retiro creada", withdraw });
   } catch (err) {
@@ -1530,8 +1583,8 @@ app.post("/api/documents/upload", async (req, res) => {
       updatedAt: new Date(),
     });
 
-    // Opcional: notificar admin
-    io.emit("document:new", { document: doc });
+    // Los documentos nunca se transmiten a todos los clientes.
+    io.to("admin").emit("document:new", { document: doc });
 
     return res.json({ ok: true, msg: "Documento subido", document: doc });
   } catch (err) {
@@ -2259,8 +2312,9 @@ app.post("/api/withdraw/request", async (req, res) => {
 
     // 🔥 GUARDAR EN MONGODB
     const withdraw = await Withdraw.create({
-      user: user._id,
+      userId: user._id,
       amount,
+      currency: "USD",
       method,
       walletAddress,
       note,
@@ -2271,7 +2325,7 @@ app.post("/api/withdraw/request", async (req, res) => {
 
     console.log("✅ WITHDRAW CREATED:", withdraw._id);
 
-    io.emit("withdraw:new", withdraw);
+    io.to("admin").emit("withdraw:new", { withdraw });
 
     return res.json({
       ok: true,
@@ -2781,24 +2835,51 @@ async function safeAutoSubscribeDefaults() {
   }
 }
 
+io.use((socket, next) => {
+  const rawToken = socket.handshake?.auth?.token ||
+    String(socket.handshake?.headers?.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!rawToken) {
+    socket.data.userId = null;
+    socket.data.isAdmin = false;
+    return next();
+  }
+
+  try {
+    const payload = jwt.verify(String(rawToken), process.env.JWT_SECRET || "dev_secret");
+    const userId = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+    if (!userId) return next(new Error("unauthorized"));
+    const role = String(payload?.role || payload?.type || "").toLowerCase();
+    socket.data.userId = userId;
+    socket.data.isAdmin = role === "admin" || payload?.isAdmin === true || payload?.admin === true;
+    return next();
+  } catch {
+    return next(new Error("unauthorized"));
+  }
+});
+
 io.on("connection", (socket) => {
   console.log("📡 Cliente conectado:", socket.id);
+  if (socket.data.userId) socket.join(`user:${String(socket.data.userId)}`);
+  if (socket.data.isAdmin) socket.join("admin");
 
   try { socket.emit("prices_snapshot", getPriceStore() || {}); } catch { socket.emit("prices_snapshot", {}); }
 
-  socket.on("join_user_room", async ({ token, userId } = {}) => {
+  socket.on("join_user_room", ({ token, userId } = {}) => {
     try {
-      let uid = String(userId || "").trim();
-      if (!uid && token && process.env.JWT_SECRET) {
-        const payload = jwt.verify(String(token), process.env.JWT_SECRET);
-        uid = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+      // Nunca aceptar userId por sí solo: debe coincidir con un token firmado.
+      let uid = String(socket.data.userId || "").trim();
+      if (token) {
+        const payload = jwt.verify(String(token), process.env.JWT_SECRET || "dev_secret");
+        const tokenUserId = String(payload?.id || payload?.sub || payload?.userId || payload?._id || "").trim();
+        if (!tokenUserId || uid && uid !== tokenUserId) throw new Error("user_mismatch");
+        uid = tokenUserId;
       }
-      if (!uid) return;
-      socket.join(`user:${uid}`);
+      if (!uid || userId && String(userId) !== uid) throw new Error("user_mismatch");
       socket.data.userId = uid;
-      socket.emit("room_joined", { ok: true, userId: uid });
+      socket.join(`user:${uid}`);
+      socket.emit("room_joined", { ok: true });
     } catch {
-      socket.emit("room_joined", { ok: false, error: "invalid_token" });
+      socket.emit("room_joined", { ok: false, error: "invalid_token_or_user" });
     }
   });
 
