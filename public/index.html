@@ -4384,8 +4384,12 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const list = getSymbols();
     if (!list.length) return null;
     const active = String(state.activeSymbol || TR.activeSymbol || TR.activeMeta?.symbol || '').toUpperCase();
-    if (!active) return list[0];
-    return list.find(x => String(x.symbol).toUpperCase() === active || String(x.tvSymbol).toUpperCase() === active) || list[0];
+    const preferred = list.find(x =>
+      String(x.symbol || '').toUpperCase() === 'BTCUSDT' &&
+      String(x.tvSymbol || '').toUpperCase() === 'BINANCE:BTCUSDT'
+    ) || list.find(x => String(x.symbol || '').toUpperCase() === 'BTCUSDT');
+    if (!active) return preferred || list[0];
+    return list.find(x => String(x.symbol).toUpperCase() === active || String(x.tvSymbol).toUpperCase() === active) || preferred || list[0];
   }
 
   function effectiveLeverage(meta = null) {
@@ -5087,10 +5091,20 @@ function initChart(widget) {
   }
 }
 async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_container') {
-  const resolved = meta || getActiveSymbolMeta();
+  const requested = String(meta?.symbol || meta?.tvSymbol || '').trim().toUpperCase();
+  const matched = requested
+    ? getSymbols().find(item =>
+        String(item.symbol || '').toUpperCase() === requested ||
+        String(item.tvSymbol || '').toUpperCase() === requested
+      )
+    : null;
+  const resolved = meta?.tvSymbol ? meta : (matched || meta || getActiveSymbolMeta());
   if (!resolved) throw new Error('No hay símbolos reales para graficar');
 
-  const symbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
+  const rawSymbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
+  const symbol = rawSymbol.includes(':')
+    ? rawSymbol
+    : resolveTvSymbol(rawSymbol, resolved.market);
   if (!symbol) throw new Error('El símbolo no es válido');
 
   const brokerRoot = document.getElementById(ROOT_ID);
