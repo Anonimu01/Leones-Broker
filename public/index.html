@@ -4493,6 +4493,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
 
     renderAccountUI();
     renderMargin();
+    updateOverviewSummary();
     return safeAccount;
   }
 
@@ -5915,12 +5916,20 @@ async function loadPositions() {
       const value = Number(position.unrealizedPnl ?? position.pnl ?? position.profit ?? position.profitLoss ?? 0);
       return total + (Number.isFinite(value) ? value : 0);
     }, 0);
+    const firstNumber = (...values) => {
+      for (const value of values) {
+        if (value === null || value === undefined || value === '') continue;
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+      return NaN;
+    };
 
-    const balance = Number(account.balanceOwn ?? account.balance ?? account.bal ?? account.walletBalance ?? account.deposit ?? account.funds ?? ACCOUNT.balance);
-    const equity = Number(account.equity ?? account.totalEquity ?? ACCOUNT.equity ?? balance);
-    const margin = Number(account.marginUsed ?? account.margin ?? account.usedMargin ?? ACCOUNT.usedMargin);
-    const free = Number(account.freeMargin ?? account.availableBalance ?? ACCOUNT.freeMargin ?? balance);
-    const pnl = Number(account.openPnl ?? account.unrealizedPnl ?? account.pnl ?? positionsPnl);
+    const balance = firstNumber(account.balanceOwn, account.balance, account.bal, account.walletBalance, account.deposit, account.funds);
+    const equity = firstNumber(account.equity, account.totalEquity, balance);
+    const margin = firstNumber(account.marginUsed, account.margin, account.usedMargin);
+    const free = firstNumber(account.freeMargin, account.availableBalance, balance);
+    const pnl = firstNumber(account.openPnl, account.unrealizedPnl, account.pnl, positionsPnl);
     const reservedFromPositions = openPositions.reduce((total, position) => {
       const value = Number(position.marginReserved ?? position.reservedMargin ?? position.margin ?? 0);
       return total + (Number.isFinite(value) ? value : 0);
@@ -5942,7 +5951,7 @@ async function loadPositions() {
     const topBalance = document.getElementById('bal-usdt-top');
     if (topBalance) topBalance.textContent = Number.isFinite(balance) ? formatNumber(balance, 2) : '--';
     const pnlCard = document.getElementById('pnlTotal');
-    if (pnlCard) pnlCard.style.color = Number.isFinite(pnl) && pnl >= 0 ? '#00d68f' : '#ff5b6b';
+    if (pnlCard && Number.isFinite(pnl)) pnlCard.style.color = pnl >= 0 ? '#00d68f' : '#ff5b6b';
   }
 
   function renderBottomPanels() {
