@@ -5,6 +5,13 @@ import Position from "../models/position.model.js";
 /**
  * Helper: calcula pnl flotante sumando posiciones abiertas (usa currentPrice si existe)
  */
+const FX_CURRENCY_CODES = new Set([
+  "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
+  "SEK", "NOK", "DKK", "SGD", "HKD", "CNY", "CNH", "MXN",
+  "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "INR",
+  "KRW", "BRL", "AED", "SAR", "TWD", "MYR", "IDR", "PHP"
+]);
+
 const computeUnrealizedFromPositions = (positions = []) => {
   let unreal = 0;
   for (const p of positions) {
@@ -24,7 +31,7 @@ const computeUnrealizedFromPositions = (positions = []) => {
       ? explicitContractSize
       : symbol === "XAUUSD" ? 100
       : symbol === "XAGUSD" ? 5000
-      : /^[A-Z]{6}$/.test(symbol) ? 100000
+      : /^[A-Z]{6}$/.test(symbol) && FX_CURRENCY_CODES.has(symbol.slice(0, 3)) && FX_CURRENCY_CODES.has(symbol.slice(3, 6)) ? 100000
       : 1;
     unreal += (priceNow - entry) * qty * sign * contractSize;
   }
