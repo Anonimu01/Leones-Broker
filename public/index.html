@@ -7856,12 +7856,7 @@ function createFloatingTradesPanel() {
     const received = Array.isArray(data) ? data : (data.positions || data.data || data.items || []);
     const positions = received.filter(p => p && ["OPEN", "open", "Open"].includes(String(p.status || "OPEN")));
 
-    if (!positions.length) {
-      list.innerHTML = "Sin operaciones";
-      return;
-    }
-
-    list.innerHTML = positions.map(p => {
+    const markup = !positions.length ? "Sin operaciones" : positions.map(p => {
 
       const price = Number(p.currentPrice ?? p.markPrice ?? p.lastPrice ?? p.price ?? p.entryPrice ?? 0);
       const entry = Number(p.entryPrice ?? p.price ?? 0);
@@ -7888,6 +7883,12 @@ function createFloatingTradesPanel() {
         </div>
       `;
     }).join("");
+
+    // Preserve the existing 2-second refresh while skipping identical DOM writes.
+    if (list.__leonesLastMarkup !== markup) {
+      list.innerHTML = markup;
+      list.__leonesLastMarkup = markup;
+    }
 
   } catch (e) {
     console.warn(e);
