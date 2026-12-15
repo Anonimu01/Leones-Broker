@@ -2013,12 +2013,8 @@ if (window.__LEONES_BOOTED__) {
             ts: payload?.ts || Date.now(),
             updatedAt: payload?.updatedAt || new Date().toISOString()
           };
-          const rows = Array.isArray(state.quotes) ? state.quotes.slice() : [];
-          const key = toPriceSymbol(symbol);
-          const index = rows.findIndex((item) => toPriceSymbol(item?.symbol) === key);
-          if (index >= 0) rows[index] = { ...rows[index], ...quote };
-          else rows.push(quote);
-          state.quotes = rows;
+          // Mantener el último precio en el almacén compartido del módulo.
+          // No depender de "state": no existe en el ámbito de este listener Socket.IO.
           TR.symbolPrices = TR.symbolPrices || {};
           TR.symbolPrices[symbol] = { price, ts: quote.ts, bid: quote.bid, ask: quote.ask };
           refreshOpenPositionsPnlFromQuotes();
