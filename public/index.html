@@ -1736,7 +1736,7 @@ if (window.__LEONES_BOOTED__) {
       const emailSpan = document.getElementById('private-email-full');
       if (emailSpan) emailSpan.textContent = email || '--';
 
-      const headerName = document.querySelector('#headerActions [data-leones-user-name]');
+      const headerName = document.querySelector('#privateHeaderActions [data-leones-user-name]');
       if (headerName) headerName.textContent = displayName || 'Cuenta';
 
       const balanceEl = document.getElementById('balanceEl');
@@ -1766,7 +1766,7 @@ if (window.__LEONES_BOOTED__) {
 
   function updatePrivateHeader(user = {}) {
     try {
-      const header = document.getElementById('headerActions');
+      const header = document.getElementById('privateHeaderActions');
       if (!header) return;
       header.innerHTML = '';
 
@@ -3101,7 +3101,7 @@ if (resetForm) {
       <div class="logo">BrokerPro <span style="font-weight:500;color:var(--muted);font-size:12px;margin-left:8px">— Profesional</span></div>
     </div>
 
-    <div id="headerActions" style="display:flex;align-items:center;gap:10px;margin-right:12px;"></div>
+    <div id="privateHeaderActions" style="display:flex;align-items:center;gap:10px;margin-right:12px;"></div>
 
     <div class="user">
       <div style="text-align:right">
@@ -3213,7 +3213,7 @@ if (resetForm) {
 
                 <div style="margin-bottom:8px">
                   <label class="muted-small">Tipo</label>
-                  <select id="order-type" class="form-select">
+                  <select id="legacy-order-type" class="form-select">
                     <option>Market</option>
                     <option>Limit</option>
                     <option>Stop Loss</option>
@@ -3222,15 +3222,15 @@ if (resetForm) {
                   </select>
                 </div>
 
-                <div id="priceBox" style="display:none; margin-bottom:8px;">
+                <div id="legacy-priceBox" style="display:none; margin-bottom:8px;">
                   <label class="muted-small">Precio</label>
-                  <input id="order-price" class="form-input" type="number" step="0.01" placeholder="0.00">
+                  <input id="legacy-order-price" class="form-input" type="number" step="0.01" placeholder="0.00">
                 </div>
 
                 <div class="form-row">
                   <div style="flex:1">
                     <label class="muted-small">Cantidad (ej. BTC)</label>
-                    <input id="brokerOrderSize" class="form-input" type="number" step="0.000001" placeholder="0.01">
+                    <input id="legacy-brokerOrderSize" class="form-input" type="number" step="0.000001" placeholder="0.01">
                   </div>
                 </div>
 
@@ -3241,7 +3241,7 @@ if (resetForm) {
 
                 <div style="margin-top:12px; border-top:1px solid #222; padding-top:10px;">
                   <label class="muted-small">Tipo de Orden</label>
-                  <select id="order-type-bottom" class="form-select">
+                  <select id="legacy-order-type-bottom" class="form-select">
                     <option value="Market">Market</option>
                     <option value="Limit">Limit</option>
                     <option value="Stop Loss">Stop Loss</option>
@@ -3249,9 +3249,9 @@ if (resetForm) {
                     <option value="Stop Limit">Stop Limit</option>
                   </select>
 
-                  <div id="priceBoxBottom" style="display:none; margin-top:8px;">
+                  <div id="legacy-priceBoxBottom" style="display:none; margin-top:8px;">
                     <label class="muted-small">Precio</label>
-                    <input id="order-price-bottom" class="form-input" type="number" step="0.01" placeholder="Precio">
+                    <input id="legacy-order-price-bottom" class="form-input" type="number" step="0.01" placeholder="Precio">
                   </div>
                 </div>
 
@@ -6494,7 +6494,7 @@ async function loadPositions() {
 
   function updatePrivateHeaderName(user = {}) {
     const name = String(user.name || user.fullName || user.displayName || user.alias || user.email || 'Cliente');
-    const headerName = document.querySelector('#headerActions [data-leones-user-name]');
+    const headerName = document.querySelector('#privateHeaderActions [data-leones-user-name]');
     if (headerName) headerName.textContent = name;
 
     const welcomeSelectors = [
