@@ -46,7 +46,8 @@
     window.__LEONES_TRADING_JS3_EVENTS__ = true;
 
     window.addEventListener("leones:loggedIn", () => {
-      refreshFromMainUI();
+      // El panel principal ya carga saldo y posiciones en su inicializador único.
+      safeCall(window.startBrokerUI);
     });
 
     window.addEventListener("leones:loggedOut", () => {
@@ -69,7 +70,7 @@
       return;
     }
 
-    refreshFromMainUI();
+    safeCall(window.startBrokerUI);
   }
 
   document.addEventListener("DOMContentLoaded", init);
