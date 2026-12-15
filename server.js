@@ -55,6 +55,17 @@ const app = express(); // <--- app debe declararse antes de usarlo
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
+// Alias de compatibilidad: la vista privada vive dentro de public/index.html.
+// Mantener esta ruta antes del middleware estático evita que /dashboard.html quede sin documento.
+app.get("/dashboard.html", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"), (err) => {
+    if (!err) return;
+    if (res.headersSent || res.destroyed || res.writableEnded) return;
+    console.error("Error sirviendo la aplicación en /dashboard.html:", err);
+    res.status(err.status || 500).send("Error loading app");
+  });
+});
+
 connectDB();
 
 mongoose.connection.on("connected", () => {
