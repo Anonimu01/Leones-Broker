@@ -4421,7 +4421,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const email = safeAccount.email || getUser().email || '--';
     const balance = safeAccount.balance ?? safeAccount.bal ?? safeAccount.walletBalance ?? safeAccount.deposit ?? safeAccount.funds ?? null;
     const equity = safeAccount.equity ?? safeAccount.totalEquity ?? balance ?? null;
-    const pnl = safeAccount.pnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
+    const pnl = safeAccount.pnl ?? safeAccount.openPnl ?? safeAccount.profitLoss ?? safeAccount.unrealizedPnl ?? null;
     const lev = effectiveLeverage(getActiveSymbolMeta());
     const operating = calcOperatingPower(balance || 0, lev || 1);
     const marginUsed = safeAccount.marginUsed ?? safeAccount.margin ?? safeAccount.usedMargin ?? null;
@@ -4951,7 +4951,8 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
   const symbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
   if (!symbol) throw new Error('El símbolo no es válido');
 
-  const container = document.getElementById(containerId);
+  const brokerRoot = document.getElementById(ROOT_ID);
+  const container = brokerRoot?.querySelector(`#${containerId}`) || document.getElementById(containerId);
   if (!container) throw new Error('No existe el contenedor del gráfico');
 
   container.innerHTML = '';
@@ -5414,7 +5415,6 @@ async function openTradingView(meta, containerId = 'tv_chart_container') {
           if (!isCurrentBrokerUserEvent(payload)) return;
           const account = extractAccountSource(payload);
           syncAccountView(account);
-          renderBottomPanels();
         }));
 
       ['positions_update', 'position_update', 'orders_update']
@@ -6404,7 +6404,6 @@ async function loadPositions() {
         loadPositions().catch(() => {});
         loadRealQuotes().then(() => {
           renderSymbolsGrid();
-          renderBottomPanels();
           const meta = getActiveSymbolMeta();
           if (meta) renderSymbolDetails(meta);
         }).catch(() => {});
