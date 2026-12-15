@@ -3000,8 +3000,22 @@ app.get("*", (req, res) => {
   }
   const indexPath = path.join(staticPath, "index.html");
   res.sendFile(indexPath, (err) => {
-    if (err) {
-      console.error("Error sirviendo index.html:", err);
+    if (!err) return;
+
+    // El navegador puede cancelar una navegación mientras Express envía el archivo.
+    // No intentes responder a una conexión abortada ni enviar dos respuestas.
+    if (
+      err.code === "ECONNABORTED" ||
+      res.destroyed ||
+      res.writableEnded ||
+      res.headersSent
+    ) {
+      console.warn("Entrega de index.html cancelada por el cliente:", err.code || err.message);
+      return;
+    }
+
+    console.error("Error sirviendo index.html:", err);
+    if (!res.headersSent && !res.destroyed) {
       res.status(err.status || 500).send("Error loading app");
     }
   });
