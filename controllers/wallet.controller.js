@@ -38,23 +38,27 @@ export const getMyWallet = async (req, res) => {
     }
 
     // Separar el P/L flotante de las operaciones abiertas del resultado realizado.
-    const positions = await Position.find({ user: userId, status: "OPEN" }).lean();
+    const positions = await Position.find({
+      user: userId,
+      status: { $in: ["OPEN", "open", "Open"] },
+    }).lean();
     const allPositions = await Position.find({ user: userId }).lean();
-    const unreal = computeUnrealizedFromPositions(positions);
-    const floatingProfit = Number(positions.reduce((sum, p) => {
+    // If there are no open positions, there is no floating P/L to calculate.
+    const unreal = positions.length ? computeUnrealizedFromPositions(positions) : 0;
+    const floatingProfit = positions.length ? Number(positions.reduce((sum, p) => {
       const priceNow = Number(p.currentPrice ?? p.entryPrice ?? 0);
       const entry = Number(p.entryPrice || 0);
       const qty = Number(p.qty || 0);
       const sign = (p.side === "SHORT" || p.side === "SELL") ? -1 : 1;
       return sum + Math.max((priceNow - entry) * qty * sign, 0);
-    }, 0).toFixed(2));
-    const floatingLoss = Number(positions.reduce((sum, p) => {
+    }, 0).toFixed(2)) : 0;
+    const floatingLoss = positions.length ? Number(positions.reduce((sum, p) => {
       const priceNow = Number(p.currentPrice ?? p.entryPrice ?? 0);
       const entry = Number(p.entryPrice || 0);
       const qty = Number(p.qty || 0);
       const sign = (p.side === "SHORT" || p.side === "SELL") ? -1 : 1;
       return sum + Math.max(-((priceNow - entry) * qty * sign), 0);
-    }, 0).toFixed(2));
+    }, 0).toFixed(2)) : 0;
     const realizedSummary = summarizeClosedPositions(allPositions);
     const liveTotalProfit = Number((realizedSummary.totalProfit + floatingProfit).toFixed(2));
     const liveTotalLoss = Number((realizedSummary.totalLoss + floatingLoss).toFixed(2));
