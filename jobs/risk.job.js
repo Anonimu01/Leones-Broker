@@ -68,14 +68,20 @@ export const startRiskWatcher = ({ intervalMs = 30_000, alertThreshold = 30, clo
               realizedTotal += pnl;
               if (pos.marginDebited === true) releasedMargin += reserved;
             }
-            wallet.balanceOwn = balanceOwn + releasedMargin + realizedTotal;
-            wallet.balance = wallet.balanceOwn;
-            wallet.marginUsed = 0;
-            wallet.equity = wallet.balanceOwn + credit;
-            wallet.freeMargin = Math.max(wallet.balanceOwn + credit, 0);
-            wallet.marginLevel = 0;
-            await wallet.save();
-            await User.updateOne({ _id: wallet.user }, { $set: { balance: wallet.balanceOwn } });
+            // Releer wallet y posiciones evita pisar un cierre manual concurrente.
+            const freshWallet = await Wallet.findById(wallet._id);
+            if (!freshWallet) continue;
+            const remaining = await Position.find({ user: wallet.user, status: { $in: ["OPEN", "open", "Open"] } }).lean();
+            freshWallet.balanceOwn = (Number(freshWallet.balanceOwn ?? freshWallet.balance ?? 0) || 0) + releasedMargin + realizedTotal;
+            freshWallet.balance = freshWallet.balanceOwn;
+            freshWallet.marginUsed = remaining.reduce((sum, p) => sum + Math.max(0, Number(p.marginReserved) || 0), 0);
+            const remainingPnl = remaining.reduce((sum, p) => sum + positionPnl(p), 0);
+            const remainingDebited = remaining.reduce((sum, p) => sum + (p.marginDebited === true ? Math.max(0, Number(p.marginReserved) || 0) : 0), 0);
+            freshWallet.equity = freshWallet.balanceOwn + remainingDebited + remainingPnl + Number(freshWallet.credit || 0);
+            freshWallet.freeMargin = Math.max(freshWallet.balanceOwn + remainingPnl + Number(freshWallet.credit || 0) - (freshWallet.marginUsed - remainingDebited), 0);
+            freshWallet.marginLevel = freshWallet.marginUsed > 0 ? (freshWallet.equity / freshWallet.marginUsed) * 100 : 0;
+            await freshWallet.save();
+            await User.updateOne({ _id: wallet.user }, { $set: { balance: freshWallet.balanceOwn } });
             console.warn(`[RISK JOB] ${String(wallet.user)} marginLevel=${marginLevel.toFixed(2)}%; cerradas todas las posiciones. realized=${realizedTotal.toFixed(2)} USD`);
             continue;
           }
