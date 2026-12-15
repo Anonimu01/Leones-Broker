@@ -78,7 +78,6 @@ const PositionSchema = new mongoose.Schema(
 
     contractSize: {
       type: Number,
-      default: 1,
       min: 0,
     },
 
