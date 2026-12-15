@@ -65,6 +65,7 @@ mongoose.connection.on("connected", () => {
     const closeThreshold = 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
     if (typeof stopFn === "function") global.stopRiskWatcher = stopFn;
+    startInternalMarketTicker();
     console.log(`🛡️ Risk watcher iniciado (interval=${intervalMs}ms alert=${alertThreshold}% close=${closeThreshold}%)`);
   } catch (e) {
     console.error("Error iniciando risk watcher:", e);
@@ -236,6 +237,9 @@ app.locals.priceHandler = priceHandler;
 const openTradeLocks = new Map();
 const liveSyncTimers = new Map();
 const activeOrders = new Set();
+const internalMarketState = new Map();
+const internalActiveSymbols = new Set();
+let internalMarketTimer = null;
 
 function makeOpenLockKey(userId, symbol, side, qty) {
   return `${String(userId || "")}:${String(symbol || "")}:${String(side || "")}:${String(qty || "")}`;
@@ -273,6 +277,84 @@ function withActiveOrder(key, ttlMs = 2500) {
 
 function releaseActiveOrder(key) {
   activeOrders.delete(key);
+}
+
+function isInternalMarketMode() {
+  return String(process.env.TRADING_PRICE_MODE || "internal").trim().toLowerCase() !== "live";
+}
+
+function getInternalMarketConfig(symbol) {
+  const clean = normalizeSymbol(symbol);
+  const basePrices = {
+    EURUSD: 1.07456, USDEUR: 0.93061, GBPUSD: 1.27000, USDJPY: 150.000,
+    AUDUSD: 0.66000, NZDUSD: 0.61000, USDCAD: 1.35000,
+    USDCHF: 0.88000, EURGBP: 0.85000, EURJPY: 161.000,
+    GBPJPY: 190.000, XAUUSD: 2350.00, XAGUSD: 28.50,
+    BTCUSD: 65000.00, BTCUSDT: 65000.00, ETHUSD: 3000.00,
+    ETHUSDT: 3000.00, SOLUSD: 145.00, BNBUSD: 550.00,
+    SPX: 5200.00, NAS100: 18500.00, AAPL: 190.00,
+    TSLA: 250.00, NVDA: 900.00
+  };
+  const isCrypto = /^(BTC|ETH|SOL|BNB|ADA|XRP|DOGE|LTC|BCH|AVAX|DOT|LINK)/.test(clean);
+  const isMetal = /^(XAU|XAG)/.test(clean);
+  const isForex = /^[A-Z]{6}$/.test(clean) && !isCrypto && !isMetal;
+  const isJpy = isForex && clean.endsWith("JPY");
+  const basePrice = basePrices[clean] ?? (isForex ? (isJpy ? 150 : 1) : 100);
+  const decimals = isJpy ? 3 : isForex ? 5 : basePrice >= 1000 ? 2 : 4;
+  const spread = isJpy ? 0.004 : isForex ? 0.00004 : isMetal ? 0.04 : isCrypto ? Math.max(basePrice * 0.0002, 0.01) : Math.max(basePrice * 0.0001, 0.001);
+  const step = isJpy ? 0.006 : isForex ? 0.00008 : isMetal ? 0.20 : isCrypto ? Math.max(basePrice * 0.0008, 0.01) : Math.max(basePrice * 0.0005, 0.001);
+  return { clean, basePrice, decimals, spread, step };
+}
+
+function getInternalMarketQuote(symbol, advance = false) {
+  const config = getInternalMarketConfig(symbol);
+  if (!config.clean) return null;
+  const now = Date.now();
+  let state = internalMarketState.get(config.clean);
+  if (!state) {
+    state = { price: config.basePrice, updatedAt: now };
+    internalMarketState.set(config.clean, state);
+  } else if (advance && now - state.updatedAt >= 850) {
+    const movement = (Math.random() - 0.5) * config.step;
+    state.price = Math.max(config.basePrice * 0.0001, state.price + movement);
+    state.price = Number(state.price.toFixed(config.decimals));
+    state.updatedAt = now;
+  }
+  const mid = Number(state.price.toFixed(config.decimals));
+  const halfSpread = config.spread / 2;
+  return {
+    symbol: config.clean,
+    price: mid,
+    bid: Number((mid - halfSpread).toFixed(config.decimals)),
+    ask: Number((mid + halfSpread).toFixed(config.decimals)),
+    ts: state.updatedAt,
+    updatedAt: new Date(state.updatedAt).toISOString(),
+    source: "internal-market"
+  };
+}
+
+function startInternalMarketTicker() {
+  if (internalMarketTimer || !isInternalMarketMode()) return;
+  internalMarketTimer = setInterval(async () => {
+    try {
+      if (!isInternalMarketMode()) return;
+      const openPositions = await Position.find({
+        status: { $in: ["OPEN", "open", "Open"] }
+      }).select("symbol").lean();
+      for (const position of openPositions) {
+        const symbol = normalizeSymbol(position.symbol);
+        if (symbol) internalActiveSymbols.add(symbol);
+      }
+      for (const symbol of internalActiveSymbols) {
+        const quote = getInternalMarketQuote(symbol, true);
+        if (quote) safeStorePrice(symbol, quote.price, quote);
+      }
+    } catch (error) {
+      console.warn("[MARKET] Error actualizando cotizaciones internas:", error?.message || error);
+    }
+  }, 1000);
+  internalMarketTimer.unref?.();
+  console.log("[MARKET] Motor interno iniciado: actualización cada segundo por instrumento abierto.");
 }
 
 function compactSymbol(value = "") {
@@ -2568,24 +2650,40 @@ function safeStorePrice(symbol, price, rawData = null) {
     return false;
   }
 
+  const receivedAt = Date.now();
   const payload = {
     symbol: clean,
     price: numeric,
-    updatedAt: new Date().toISOString(),
+    bid: Number(rawData?.bid) > 0 ? Number(rawData.bid) : null,
+    ask: Number(rawData?.ask) > 0 ? Number(rawData.ask) : null,
+    updatedAt: new Date(receivedAt).toISOString(),
+    ts: receivedAt,
+    receivedAt,
     raw: rawData || null,
+    source: rawData?.source || "internal-market"
   };
 
   if (priceHandler?.prices instanceof Map) {
     priceHandler.prices.set(clean, payload);
-  } else if (typeof priceHandler?.prices === "object") {
+  } else if (priceHandler?.prices && typeof priceHandler.prices === "object") {
     priceHandler.prices[clean] = payload;
   }
+
+  global.priceCache = global.priceCache || {};
+  global.priceCache[clean] = numeric;
 
   if (typeof updatePriceStore === "function") {
     try { updatePriceStore(clean, numeric); } catch (err) { console.warn("updatePriceStore error:", err?.message || err); }
   }
 
-  console.log("📥 PRICE UPDATE:", clean, numeric);
+  try {
+    io.emit("price", payload);
+    io.emit("price_update", payload);
+  } catch (socketError) {
+    console.warn("No se pudo emitir la cotización:", socketError?.message || socketError);
+  }
+
+  try { scheduleLivePnLSync(clean); } catch {}
   return true;
 }
 
