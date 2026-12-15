@@ -6373,14 +6373,24 @@ async function loadPositions() {
 
         if (action === 'buy') {
           ev.preventDefault();
-          await placeOrder('buy').catch(e => setMessage(e?.message || 'No se pudo comprar', 'error'));
+          ev.stopImmediatePropagation();
+          const orderResult = await placeOrder('buy');
+          if (!orderResult || orderResult.ok !== true) {
+            const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
+            setMessage(detail || 'No se pudo comprar', 'error');
+          }
           await requestBackendRefresh().catch(() => {});
           return;
         }
 
         if (action === 'sell') {
           ev.preventDefault();
-          await placeOrder('sell').catch(e => setMessage(e?.message || 'No se pudo vender', 'error'));
+          ev.stopImmediatePropagation();
+          const orderResult = await placeOrder('sell');
+          if (!orderResult || orderResult.ok !== true) {
+            const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
+            setMessage(detail || 'No se pudo vender', 'error');
+          }
           await requestBackendRefresh().catch(() => {});
           return;
         }
@@ -6872,108 +6882,114 @@ function getUser() {
    PLACE ORDER
 ========================= */
 async function placeOrder(input) {
-  if (sendingOrder) return;
+  if (sendingOrder) return null;
 
   try {
     sendingOrder = true;
 
-    let side;
-    let symbol;
-    let amount;
-    let type;
+    const isTicketSide = typeof input === "string";
+    const requestedMargin = Number(
+      isTicketSide
+        ? (document.getElementById("brokerOrderSize")?.value ||
+           document.getElementById("brokerOrderSizeBottom")?.value || 0)
+        : (input?.marginAmountUsd ?? input?.positionSize ?? input?.amountUsd ?? 0)
+    );
 
-    if (typeof input === "string") {
-      side = input;
-      symbol = getActiveSymbol();
-      amount = Number(
-        document.getElementById("brokerOrderSize")?.value || 0
+    // El ticket actual trabaja con margen USD: enviar el importe como margen,
+    // sin convertirlo a qty ni aplicarle el límite local basado en localStorage.
+    if (isTicketSide || (Number.isFinite(requestedMargin) && requestedMargin > 0)) {
+      const side = String(isTicketSide ? input : (input?.side || input?.direction || ""))
+        .trim().toUpperCase();
+      const symbol = toPriceSymbol(
+        isTicketSide ? getActiveSymbol() : (input?.symbol || getActiveSymbol())
       );
-      type = "market";
-    } else {
-      side = input?.side || input?.direction;
-      symbol = input?.symbol || getActiveSymbol();
-      amount = Number(input?.qty || input?.amount || 0);
-      type = input?.type || "market";
+
+      if (!["BUY", "SELL"].includes(side)) {
+        throw new Error("El lado de la operación no es válido");
+      }
+      if (!isValidSymbol(symbol)) {
+        throw new Error("El símbolo de la operación no es válido");
+      }
+      if (!Number.isFinite(requestedMargin) || requestedMargin <= 0) {
+        throw new Error("Escribe un margen válido en dólares");
+      }
+
+      const orderType = isTicketSide
+        ? (typeof getOrderType === "function" ? getOrderType() : "Market")
+        : (input?.type || input?.orderType || "Market");
+      const suppliedPrice = Number(input?.price);
+      const price = Number.isFinite(suppliedPrice) && suppliedPrice > 0 ? suppliedPrice : undefined;
+
+      const usdMarginPayload = {
+        symbol,
+        side,
+        direction: side,
+        marginAmountUsd: requestedMargin,
+        positionSize: requestedMargin,
+        type: orderType,
+        orderType,
+        ...(price ? { price } : {})
+      };
+
+      console.log("[LEONES] Enviando margen USD al servidor:", {
+        symbol,
+        side,
+        marginAmountUsd: requestedMargin
+      });
+
+      return await placeBrokerOrder(usdMarginPayload);
     }
 
-    symbol = toPriceSymbol(symbol);
-    side = String(side || "").toLowerCase();
-
-    ///////////////////////////////////////////////////////
-    // VALIDACIONES
-    ///////////////////////////////////////////////////////
+    // Compatibilidad con integraciones antiguas que envían unidades qty.
+    const side = String(input?.side || input?.direction || "").toLowerCase();
+    const symbol = toPriceSymbol(input?.symbol || getActiveSymbol());
+    let amount = Number(input?.qty || input?.amount || 0);
+    const type = input?.type || "market";
 
     if (!isValidSymbol(symbol)) {
       console.warn("❌ INVALID SYMBOL:", symbol);
-      return;
+      return null;
     }
-
     if (!Number.isFinite(amount) || amount <= 0) {
       console.warn("❌ INVALID AMOUNT:", amount);
-      return;
+      return null;
     }
-
     if (!["buy", "sell"].includes(side)) {
       console.warn("❌ INVALID SIDE:", side);
-      return;
+      return null;
     }
 
-    ///////////////////////////////////////////////////////
-    // PRICE
-    ///////////////////////////////////////////////////////
-
-    const price = await getPrice(symbol);
-
+    const price = Number(input?.price) > 0 ? Number(input.price) : await getPrice(symbol);
     if (!Number.isFinite(price) || price <= 0) {
       throw new Error("Precio inválido");
     }
 
-    ///////////////////////////////////////////////////////
-    // 🔧 FIX REAL (SIN ROMPER NADA)
-    // SIN LEVERAGE FIJO
-    ///////////////////////////////////////////////////////
-
     const user = getUser();
-
-    const balance = Number(
-      user?.balanceOwn ||
-      user?.balance ||
-      0
-    );
-
+    const balance = Number(user?.balanceOwn ?? user?.balance ?? 0) || 0;
     const leverage = Number(user?.leverage || 1);
+    const maxQty = balance > 0 && price > 0 ? (balance * leverage) / price : 0;
 
-    const maxQty = (balance * leverage) / price;
-
-    if (amount > maxQty) {
-      console.warn("⚠️ ORDER BLOCKED - TOO LARGE");
-
-      // opción segura: limitar automáticamente
+    if (maxQty > 0 && amount > maxQty) {
+      console.warn("⚠️ LEGACY QTY ORDER EXCEEDS LOCAL LIMIT");
       amount = maxQty;
-
-      if (amount <= 0) {
-        console.warn("❌ ORDER TOO SMALL AFTER LIMIT");
-        return;
-      }
     }
+    if (amount <= 0) return null;
 
-    ///////////////////////////////////////////////////////
-    // PAYLOAD
-    ///////////////////////////////////////////////////////
-
-    const payload = {
+    return await placeBrokerOrder({
       symbol,
       direction: side,
+      side,
       type,
       qty: amount,
-      price,
-    };
-
-    return await placeBrokerOrder(payload);
-
+      price
+    });
   } catch (err) {
     console.error("❌ placeOrder error:", err);
-    return null;
+    return {
+      ok: false,
+      error: "order_failed",
+      message: err?.message || "No se pudo enviar la orden"
+    };
   } finally {
     setTimeout(() => {
       sendingOrder = false;
