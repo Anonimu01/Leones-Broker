@@ -8077,21 +8077,23 @@ function createFloatingTradesPanel() {
   }
 }
 
-Promise.resolve(waitForBroker()).then(() => {
+// Do not block the page or panel navigation on the broker market widget.
+bindMenuButtons();
+observeChanges();
+responsiveFix();
+persistAmount();
+createFloatingTradesPanel();
 
-  bindMenuButtons();
-  observeChanges();
-  keepMarketAlive();
-  responsiveFix();
-  persistAmount();
-  createFloatingTradesPanel();
-
- document.querySelectorAll("[data-target]").forEach(btn => {
+document.querySelectorAll("[data-target]").forEach(btn => {
   btn.onclick = () => showPanel(btn.dataset.target);
 });
 
 showPanel("dashboardPanel");
-});
+
+// The market widget can initialize independently after the main UI is usable.
+waitForBroker().then(() => {
+  keepMarketAlive();
+}).catch((e) => console.warn("Broker market initialization:", e));
 /* El botón queda enlazado por la inicialización y el MutationObserver. */
 
 });
