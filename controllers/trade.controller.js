@@ -358,6 +358,7 @@ export const updateLivePrice = async ({ symbol, price }) => {
       wallet.marginUsed = marginUsed;
       wallet.equity = balanceOwn + debitedMargin + openPnl + credit;
       wallet.freeMargin = Math.max(balanceOwn + openPnl + credit - (marginUsed - debitedMargin), 0);
+      wallet.marginLevel = marginUsed > 0 ? (wallet.equity / marginUsed) * 100 : 0;
       wallet.balance = balanceOwn;
       await wallet.save();
     }
