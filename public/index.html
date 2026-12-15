@@ -2321,16 +2321,22 @@ if (window.__LEONES_BOOTED__) {
   function _openRegisterHandler(e) { e && e.preventDefault && e.preventDefault(); dispatchEvent(new CustomEvent('leones:openRegister')); }
   function _openLoginHandler(e) { e && e.preventDefault && e.preventDefault(); dispatchEvent(new CustomEvent('leones:openLogin')); }
 
-  function attachGlobalOpenButtons() {
+  function attachGlobalOpenButtons(root = document) {
     try {
-      document.querySelectorAll('.open-register').forEach(btn => {
-        btn.removeEventListener('click', _openRegisterHandler);
-        btn.addEventListener('click', _openRegisterHandler);
-      });
-      document.querySelectorAll('.open-login').forEach(btn => {
-        btn.removeEventListener('click', _openLoginHandler);
-        btn.addEventListener('click', _openLoginHandler);
-      });
+      const bindAddedButtons = (selector, handler) => {
+        const buttons = [];
+        if (root && root.nodeType === 1 && root.matches(selector)) buttons.push(root);
+        if (root && typeof root.querySelectorAll === 'function') {
+          root.querySelectorAll(selector).forEach(button => buttons.push(button));
+        }
+        buttons.forEach(button => {
+          if (button.dataset.leonesOpenBound === '1') return;
+          button.dataset.leonesOpenBound = '1';
+          button.addEventListener('click', handler);
+        });
+      };
+      bindAddedButtons('.open-register', _openRegisterHandler);
+      bindAddedButtons('.open-login', _openLoginHandler);
     } catch (e) {}
   }
 
@@ -2509,10 +2515,14 @@ if (window.__LEONES_BOOTED__) {
       const headerActions = document.getElementById('headerActions');
       if (!headerActions) return;
 
-      const mo = new MutationObserver(() => {
-        try {
-          attachGlobalOpenButtons();
-        } catch (e) {}
+      const mo = new MutationObserver(records => {
+        records.forEach(record => {
+          record.addedNodes.forEach(node => {
+            if (node && (node.nodeType === 1 || node.nodeType === 11)) {
+              attachGlobalOpenButtons(node);
+            }
+          });
+        });
       });
       mo.observe(headerActions, { childList: true, subtree: true });
 
@@ -2559,9 +2569,14 @@ if (window.__LEONES_BOOTED__) {
 
       try {
         if (!window.__LEONES_MO_GLOBAL__) {
-          const mo = new MutationObserver(() => {
-            attachGlobalOpenButtons();
-            bindPrivateMenuDelegation();
+          const mo = new MutationObserver(records => {
+            records.forEach(record => {
+              record.addedNodes.forEach(node => {
+                if (node && (node.nodeType === 1 || node.nodeType === 11)) {
+                  attachGlobalOpenButtons(node);
+                }
+              });
+            });
           });
           mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
           window.__LEONES_MO_GLOBAL__ = mo;
@@ -7562,21 +7577,21 @@ function showOnlyPanel(id) {
   }
 
   function observeChanges() {
+    const source = document.getElementById("brokerSymbolsGrid");
+    if (!source || window.__LEONES_MARKET_CONTENT_OBSERVER__) return;
+
     let scheduledFrame = 0;
     const observer = new MutationObserver(() => {
-      // Coalesce bursts of DOM changes into one maintenance pass per frame.
       if (scheduledFrame) return;
       scheduledFrame = requestAnimationFrame(() => {
         scheduledFrame = 0;
         keepMarketAlive();
-        bindMenuButtons();
       });
     });
 
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true
-    });
+    // Watch only market data; unrelated page changes must not trigger market maintenance.
+    observer.observe(source, { childList: true, subtree: true });
+    window.__LEONES_MARKET_CONTENT_OBSERVER__ = observer;
   }
 
   /* =========================
@@ -8113,7 +8128,6 @@ function createFloatingTradesPanel() {
 
 // Do not block the page or panel navigation on the broker market widget.
 bindMenuButtons();
-observeChanges();
 responsiveFix();
 persistAmount();
 createFloatingTradesPanel();
@@ -8127,6 +8141,7 @@ showPanel("dashboardPanel");
 // The market widget can initialize independently after the main UI is usable.
 waitForBroker().then(() => {
   keepMarketAlive();
+  observeChanges();
 }).catch((e) => console.warn("Broker market initialization:", e));
 /* El botón queda enlazado por la inicialización y el MutationObserver. */
 
