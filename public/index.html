@@ -3175,7 +3175,6 @@ if (resetForm) {
 
         <div class="menu-item active" data-target="dashboardPanel"><i class="fa-solid fa-house"></i> Overview</div>
         <div class="menu-item" data-target="tradingPanel"><i class="fa-solid fa-chart-line"></i> Trading</div>
-        <div class="menu-item" data-target="positionsPanel"><i class="fa-solid fa-layer-group"></i> Posiciones abiertas</div>
         <div class="menu-item" data-target="historyPanel"><i class="fa-solid fa-clock-rotate-left"></i> Historial de transacciones</div>
         <div class="menu-item" data-target="verificationPanel"><i class="fa-solid fa-id-card"></i> Verificación de documentos</div>
         <div class="menu-item" data-target="depositPanel"><i class="fa-solid fa-arrow-down"></i> Depósito</div>
@@ -3960,16 +3959,13 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   }
 
   function getToken() {
-    try {
-      const user = safeParseJSON(localStorage.getItem(SESSION_KEY), null) || {};
-      return localStorage.getItem('token') ||
-        localStorage.getItem('BROKER_TOKEN') ||
-        user.token ||
-        null;
-    } catch {
-      return null;
-    }
+  try {
+    const user = safeParseJSON(localStorage.getItem(SESSION_KEY), null);
+    return user?.token || null;
+  } catch {
+    return null;
   }
+}
 
   function formatNumber(n, d = 6) {
     const num = Number(n);
@@ -4967,8 +4963,6 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   function renderPositions() {
     const hosts = ['brokerPositionsList', 'brokerPositionsListBottom'];
     const list = Array.isArray(state.positions) ? state.positions : [];
-    const countEl = document.getElementById('brokerOpenPositionsCount');
-    if (countEl) countEl.textContent = String(list.length);
 
     const html = !list.length
       ? '<div style="opacity:.75;">— sin posiciones —</div>'
@@ -6095,9 +6089,6 @@ async function loadPositions() {
 
       state.positions = list;
       TR.positions = list;
-      if (window.__LEONES_BROKER_EXT2) {
-        window.__LEONES_BROKER_EXT2.positions = list;
-      }
 
       if (typeof updateLivePortfolioMetrics === "function") {
         updateLivePortfolioMetrics();
@@ -6382,7 +6373,7 @@ async function loadPositions() {
       positionsPanel.innerHTML = `
         <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-            <div style="font-size:18px;font-weight:900;">Posiciones abiertas <span id="brokerOpenPositionsCount" style="font-size:13px;opacity:.75;">0</span></div>
+            <div style="font-size:18px;font-weight:900;">Posiciones</div>
             <button class="btn ghost" data-action="refresh-positions">Actualizar posiciones</button>
           </div>
           <div id="brokerPositionsListBottom" style="display:grid;gap:8px;"></div>
@@ -6580,7 +6571,7 @@ async function loadPositions() {
     positions.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
     positions.innerHTML = `
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-        <div style="font-size:18px;font-weight:900;">Posiciones abiertas <span id="brokerOpenPositionsCount" style="font-size:13px;opacity:.75;">0</span></div>
+        <div style="font-size:18px;font-weight:900;">Posiciones</div>
         <button class="btn ghost" data-action="refresh-positions">Actualizar posiciones</button>
       </div>
       <div id="brokerPositionsList" style="display:grid;gap:8px;"></div>
@@ -8138,106 +8129,61 @@ async function loadHistoryPanel() {
   const tbody = document.getElementById("historyRows");
   if (!tbody) return;
 
-  let user = {};
-  try {
-    user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}") || {};
-  } catch {}
+  const user = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}");
+  const userId = user._id || user.id;
 
-  const userId = String(user._id || user.id || user.userId || "").trim();
-  const requestToken =
-    localStorage.getItem("token") ||
-    localStorage.getItem("BROKER_TOKEN") ||
-    user.token ||
-    "";
-
-  const isSameSession = () => {
-    let currentUser = {};
-    try {
-      currentUser = JSON.parse(localStorage.getItem("BROKERPRO_SESSION_USER") || "{}") || {};
-    } catch {}
-    const currentUserId = String(currentUser._id || currentUser.id || currentUser.userId || "").trim();
-    const currentToken =
-      localStorage.getItem("token") ||
-      localStorage.getItem("BROKER_TOKEN") ||
-      currentUser.token ||
-      "";
-    return Boolean(requestToken && userId && currentToken === requestToken && currentUserId === userId);
-  };
-
-  if (!userId || !requestToken) {
-    tbody.innerHTML = '<tr><td colspan="6" class="muted">No hay sesión activa</td></tr>';
+  if (!userId) {
+    console.warn("❌ userId inválido");
+    tbody.innerHTML = `
+      <tr><td colspan="6" class="muted">No hay sesión activa</td></tr>
+    `;
     return;
   }
 
-  const escapeHistoryValue = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  }[char]));
-
   try {
-    const res = await fetch("/api/transactions?limit=200", {
+    const res = await fetch(`/api/transactions/${userId}`, {
       headers: {
-        "Authorization": "Bearer " + requestToken
+        "Authorization": "Bearer " + (localStorage.getItem("token") || "")
       }
     });
 
-    if (!isSameSession()) return;
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
 
-    const payload = await res.json();
-    if (!isSameSession()) return;
-
-    const data = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.transactions)
-        ? payload.transactions
-        : Array.isArray(payload?.data)
-          ? payload.data
-          : Array.isArray(payload?.items)
-            ? payload.items
-            : [];
-
-    if (!data.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">Sin transacciones</td></tr>';
+    if (!Array.isArray(data) || data.length === 0) {
+      tbody.innerHTML = `
+        <tr><td colspan="6" class="muted">Sin transacciones</td></tr>
+      `;
       return;
     }
 
-    tbody.innerHTML = data.map((tx) => {
-      const type = String(tx.type ?? tx.Tipo ?? "N/A");
-      const amount = tx.amount ?? tx.Cantidad ?? 0;
-      const method = tx.method ?? tx.Method ?? "--";
-      const status = tx.status ?? tx.Status ?? "N/A";
-      const id = String(tx._id || tx.id || "----").slice(-6);
-      const dateValue = tx.createdAt || tx.date || tx.timestamp || null;
-      const date = dateValue && !Number.isNaN(new Date(dateValue).getTime())
-        ? new Date(dateValue).toLocaleString()
-        : "--";
+    tbody.innerHTML = data.map(tx => {
+
+      const type = tx.type || tx.Tipo || "N/A";
+      const amount = tx.amount || tx.Cantidad || 0;
 
       let color = "#fff";
-      const normalizedType = type.toLowerCase();
-      if (normalizedType.includes("deposit")) color = "#00ff88";
-      if (normalizedType.includes("withdraw")) color = "#ff4d4d";
-      if (normalizedType.includes("trade")) color = "#ffd700";
+
+      if (type.toLowerCase().includes("deposit")) color = "#00ff88";
+      if (type.toLowerCase().includes("withdraw")) color = "#ff4d4d";
+      if (type.toLowerCase().includes("trade")) color = "#ffd700";
 
       return `
         <tr>
-          <td>${escapeHistoryValue(id)}</td>
-          <td>${escapeHistoryValue(date)}</td>
-          <td style="color:${color}; font-weight:bold">${escapeHistoryValue(type)}</td>
-          <td>${escapeHistoryValue(method)}</td>
-          <td style="color:${color}; font-weight:bold">${escapeHistoryValue(amount)}</td>
-          <td>${escapeHistoryValue(status)}</td>
+          <td>${tx._id?.slice(-6) || "----"}</td>
+          <td>${new Date(tx.createdAt).toLocaleString()}</td>
+          <td style="color:${color}; font-weight:bold">${type}</td>
+          <td>${tx.method || "--"}</td>
+          <td style="color:${color}; font-weight:bold">${amount}</td>
+          <td>${tx.status || "N/A"}</td>
         </tr>
       `;
     }).join("");
+
   } catch (err) {
     console.error("❌ Error historial:", err);
-    if (isSameSession()) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">Error cargando transacciones</td></tr>';
-    }
+    tbody.innerHTML = `
+      <tr><td colspan="6" class="muted">Error cargando transacciones</td></tr>
+    `;
   }
 }
 
