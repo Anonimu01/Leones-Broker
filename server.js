@@ -494,11 +494,20 @@ function calculatePositionNotionalUsd(symbolValue, qtyValue, priceValue, contrac
     if (quoteCurrency === "USD") return baseUnits * price;
     if (baseCurrency === "USD") return baseUnits;
 
+    // Convertir la divisa base a USD usando cotización directa o inversa.
     const baseUsd = getCurrentPriceForSymbol(`${baseCurrency}USD`);
     if (Number.isFinite(baseUsd) && baseUsd > 0) return baseUnits * baseUsd;
 
     const usdBase = getCurrentPriceForSymbol(`USD${baseCurrency}`);
     if (Number.isFinite(usdBase) && usdBase > 0) return baseUnits / usdBase;
+
+    // Respaldo para pares cruzados: convertir el valor cotizado a USD.
+    const quoteAmount = baseUnits * price;
+    const quoteUsd = getCurrentPriceForSymbol(`${quoteCurrency}USD`);
+    if (Number.isFinite(quoteUsd) && quoteUsd > 0) return quoteAmount * quoteUsd;
+
+    const usdQuote = getCurrentPriceForSymbol(`USD${quoteCurrency}`);
+    if (Number.isFinite(usdQuote) && usdQuote > 0) return quoteAmount / usdQuote;
 
     return null;
   }
