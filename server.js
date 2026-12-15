@@ -60,7 +60,7 @@ connectDB();
 mongoose.connection.on("connected", () => {
   console.log("✅ MongoDB conectado. DB:", mongoose.connection.name);
   try {
-    const intervalMs = Number(process.env.RISK_JOB_INTERVAL_MS) || 30000;
+    const intervalMs = Math.max(1000, Number(process.env.RISK_JOB_INTERVAL_MS) || 2000);
     const alertThreshold = 30;
     const closeThreshold = 10;
     const stopFn = startRiskWatcher({ intervalMs, alertThreshold, closeThreshold });
