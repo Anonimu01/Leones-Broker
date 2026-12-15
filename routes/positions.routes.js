@@ -38,12 +38,8 @@ router.post("/close", authMiddleware, async (req, res) => {
       });
     }
 
-    // 🔥 SI NO VIENE PRECIO → LO INVENTAMOS (PARA QUE NO FALLE)
-    let closePrice = Number(price);
-
-    if (!closePrice || closePrice <= 0) {
-      closePrice = 100 + Math.random() * 10;
-    }
+    // No generar un precio ficticio. closeTrade resolverá el último precio válido
+    // o conservará el precio vigente de la posición.
 
     const result = await closeTrade({
       user: req.user,
