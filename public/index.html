@@ -2187,8 +2187,11 @@ if (window.__LEONES_BOOTED__) {
       if (s && token) {
         const u = safeParseJSON(s, {});
 
-        window.__LEONES_SESSION_VIEW_DONE__ = true;
+        // Render the saved private shell immediately; server refresh runs independently.
         showPrivateFull(u);
+        if (!window.__LEONES_SESSION_VIEW_DONE__) {
+          initSessionView().catch(() => {});
+        }
       } else {
         restorePublicHeader();
       }
