@@ -6036,8 +6036,9 @@ async function loadPositionsInternal() {
   }
 
   async function loadMarketsAndQuotes() {
-    await loadRealMarkets();
-    await loadRealQuotes();
+    // Markets and quotes are independent requests: load them together instead of
+    // making the first screen wait for two network round trips in sequence.
+    await Promise.allSettled([loadRealMarkets(), loadRealQuotes()]);
     renderMarketTabs();
     renderSymbolsGrid();
     renderBottomPanels();
@@ -6713,14 +6714,17 @@ async function loadPositionsInternal() {
       state.started = true;
       clearMessage();
 
+      // Render the private trading shell immediately from the local symbol catalog.
+      // Network requests, socket connection and the external chart must not block first paint.
       const firstOverviewMeta = getActiveSymbolMeta();
       if (firstOverviewMeta) {
         state.activeSymbol = firstOverviewMeta.symbol;
         TR.activeSymbol = firstOverviewMeta.symbol;
         TR.activeMeta = firstOverviewMeta;
         renderSymbolDetails(firstOverviewMeta);
-        openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
-          .catch(error => setMessage(error?.message || 'No se pudo cargar el gráfico', 'error'));
+        renderMarketTabs();
+        renderSymbolsGrid();
+        renderBottomPanels();
       }
 
       if (context && context.user && typeof context.user === 'object') {
@@ -6735,30 +6739,30 @@ async function loadPositionsInternal() {
       bindMenuButtons();
       bindOrderUi();
       attachGlobalDelegation();
-      await ensureSocket();
-      bindSocketListeners();
       createFloatingTradesPanel();
       startAutoRefresh();
 
-      await requestBackendRefresh();
-      await nextFrame();
+      // Start independent background work without holding the page in a loading state.
+      ensureSocket().then(() => bindSocketListeners()).catch(() => {});
+      requestBackendRefresh().then(() => {
+        const refreshedMeta = getActiveSymbolMeta();
+        if (refreshedMeta) {
+          renderSymbolDetails(refreshedMeta);
+          renderBottomPanels();
+          requestRealtimeForSymbol(refreshedMeta);
+          // Reuse the first chart if the backend changed the initial symbol metadata.
+          const chart = document.getElementById('leones_ext2_tv_chart_container');
+          if (chart && chart.dataset.leonesChartSymbol !== String(refreshedMeta.tvSymbol || refreshedMeta.symbol)) {
+            openTradingView(refreshedMeta, 'leones_ext2_tv_chart_container')
+              .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+          }
+        }
+      }).catch(e => warn('background startup refresh', e));
 
-      const list = getSymbols();
-      const meta = getActiveSymbolMeta() || list[0] || null;
-
-      if (meta) {
-        state.activeSymbol = meta.symbol;
-        TR.activeSymbol = meta.symbol;
-        TR.activeMeta = meta;
-        renderSymbolDetails(meta);
-        renderBottomPanels();
-
-        await openTradingView(meta, 'leones_ext2_tv_chart_container')
+      // Keep the overview chart visible, but never wait for the third-party chart script.
+      if (firstOverviewMeta) {
+        openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
           .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-        await openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(() => {});
-        requestRealtimeForSymbol(meta);
-      } else {
-        setMessage('No hay símbolos disponibles todavía. Revisa la conexión de datos.', 'error');
       }
 
       syncOrderFields();
