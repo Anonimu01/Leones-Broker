@@ -1911,37 +1911,24 @@ if (window.__LEONES_BOOTED__) {
         // Mostrar primero la vista guardada; la consulta del servidor no bloquea el render inicial.
         if (!privateAlreadyVisible) showPrivateFull(fallbackUser);
 
-        let realUser = { ...fallbackUser };
+        // Reactivar comunicaciones sin esperar la red: la interfaz ya está visible.
+        if (typeof initSocket === 'function') initSocket(true);
 
-        try {
-          const accountRes = await apiFetch('/account').catch(() => null);
+        // Una sola consulta de cuenta en segundo plano. No repetir loadAccount ni
+        // posiciones desde aquí: el arranque del broker gestiona sus propios datos.
+        apiFetch('/account').then(accountRes => {
           const accountObj = accountRes?.account || accountRes?.data?.account || accountRes?.data || accountRes || null;
           const backendUser = accountRes?.user || accountRes?.data?.user || accountObj?.user || null;
-
-          realUser = {
-            ...(realUser && typeof realUser === 'object' ? realUser : {}),
+          const realUser = {
+            ...(fallbackUser && typeof fallbackUser === 'object' ? fallbackUser : {}),
             ...(accountObj && typeof accountObj === 'object' ? accountObj : {}),
             ...(backendUser && typeof backendUser === 'object' ? backendUser : {}),
           };
-        } catch (e) {
-          if (!raw) throw e;
-        }
-
-        // La vista ya fue presentada con los datos guardados. Actualizar sus valores
-        // sin volver a inicializar menús, widgets ni el arranque del broker.
-        updatePrivateHeader(realUser);
-        applyAccountToUI(realUser);
-        if (typeof initSocket === 'function') initSocket(true);
-
-        if (typeof loadAccount === 'function') {
-          loadAccount().catch(() => {});
-        }
-
-        try {
-          if (window.loadPositions && typeof window.loadPositions === 'function') {
-            window.loadPositions();
-          }
-        } catch (e) {}
+          updatePrivateHeader(realUser);
+          applyAccountToUI(realUser);
+        }).catch(error => {
+          console.warn('[LEONES] actualización de cuenta en segundo plano:', error);
+        });
 
         return;
       }
