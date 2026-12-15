@@ -5674,40 +5674,75 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
   }
 
   async function closePosition(position = {}) {
-    const pid = position?.id || position?._id || position?.positionId || position?.tradeId || null;
-    const symbol = position?.symbol || state.activeSymbol || TR.activeSymbol || null;
+  const pid = position?.id || position?._id || position?.positionId || position?.tradeId || null;
+  const symbol = position?.symbol || state.activeSymbol || TR.activeSymbol || null;
 
-    if (!pid) {
-      throw new Error("ID de posición inválido");
-    }
-
-    const payload = {
-      id: pid,
-      positionId: pid,
-      tradeId: pid,
-      symbol
-    };
-
-    // Ruta real registrada por el backend: POST /api/positions/close.
-    // Un solo intento evita seis solicitudes secuenciales que no existen.
-    const res = await apiFetch('/positions/close', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-
-    if (!res || (res.ok !== true && res.success !== true)) {
-      throw new Error(res?.message || res?.msg || res?.error || 'No se pudo cerrar la operación');
-    }
-
-    const account = extractAccountSource(res || {});
-    if (account && Object.keys(account).length) {
-      syncAccountView(account);
-    }
-
-    // La operación ya fue confirmada; sincronizar el resto en segundo plano.
-    requestBackendRefresh().catch(() => {});
-    return res;
+  if (!pid) {
+    alert("ID de posición inválido");
+    return;
   }
+
+  // 🔥 PAYLOAD COMPATIBLE CON CUALQUIER BACKEND
+  const payload = {
+    id: pid,
+    positionId: pid,
+    tradeId: pid,
+    symbol
+  };
+
+  console.log("🔴 CERRANDO OPERACIÓN:", payload);
+
+  const endpoints = [
+    '/positions/close',
+    '/positions/close-position',
+    '/trade/close',
+    '/api/positions/close',
+    '/api/positions/close-position',
+    '/api/trade/close'
+  ];
+
+  let res = null;
+
+  for (const ep of endpoints) {
+    try {
+      const attempt = await apiFetch(ep, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      console.log("📡 intento:", ep, attempt);
+
+      // 🔥 SOLO ACEPTA RESPUESTA REAL
+      if (attempt && (attempt.ok === true || attempt.success === true)) {
+        res = attempt;
+        break;
+      }
+
+    } catch (e) {
+      console.warn("❌ error en endpoint:", ep, e);
+    }
+  }
+
+  // ❌ SI NINGÚN ENDPOINT FUNCIONÓ
+  if (!res) {
+    alert("No se pudo cerrar la operación (backend no respondió correctamente)");
+    return;
+  }
+
+  console.log("🟢 OPERACIÓN CERRADA:", res);
+
+  // 🔥 ACTUALIZAR BALANCE INMEDIATO
+  const account = extractAccountSource(res || {});
+
+  if (account && Object.keys(account).length) {
+    syncAccountView(account);
+  }
+
+  // 🔥 REFRESH COMPLETO (POSICIONES + BALANCE REAL)
+  await requestBackendRefresh().catch(() => {});
+
+  return res;
+}
   async function placeOrder(side) {
     const meta = getActiveSymbolMeta();
     const size = Number(document.getElementById('brokerOrderSize')?.value || document.getElementById('brokerOrderSizeBottom')?.value || 0);
@@ -5749,7 +5784,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       }
       const account = extractAccountSource(res || {});
       if (account && Object.keys(account).length) syncAccountView(account);
-      requestBackendRefresh().catch(() => {});
+      await requestBackendRefresh().catch(() => {});
       return res;
     }
 
@@ -5771,7 +5806,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
       }
       const account = extractAccountSource(res || {});
       if (account && Object.keys(account).length) syncAccountView(account);
-      requestBackendRefresh().catch(() => {});
+      await requestBackendRefresh().catch(() => {});
       return res;
     }
 
@@ -5789,7 +5824,7 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     const account = extractAccountSource(res || {});
     if (account && Object.keys(account).length) syncAccountView(account);
 
-    requestBackendRefresh().catch(() => {});
+    await requestBackendRefresh().catch(() => {});
     return res;
   }
 
@@ -6551,6 +6586,7 @@ async function loadPositionsInternal() {
           const sym = closeBtn.dataset.symbol;
           const pos = (state.positions || []).find(p => String(p.id || p._id || p.positionId || p.tradeId || '') === String(pid)) || { symbol: sym };
           await closePosition(pos).catch(e => setMessage(e?.message || 'No se pudo cerrar la posición', 'error'));
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
@@ -6574,6 +6610,7 @@ async function loadPositionsInternal() {
             const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
             setMessage(detail || 'No se pudo comprar', 'error');
           }
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
@@ -6585,6 +6622,7 @@ async function loadPositionsInternal() {
             const detail = orderResult?.data?.message || orderResult?.message || orderResult?.error;
             setMessage(detail || 'No se pudo vender', 'error');
           }
+          await requestBackendRefresh().catch(() => {});
           return;
         }
 
@@ -8168,8 +8206,6 @@ let historyRequestInFlight = null;
 async function loadHistoryPanel(force = false) {
   const tbody = document.getElementById("historyRows");
   if (!tbody) return;
-  const loadedAt = Number(tbody.dataset.loadedAt || 0);
-  if (!force && tbody.dataset.loaded === "1" && Date.now() - loadedAt < 5000) return;
   if (historyRequestInFlight) return historyRequestInFlight;
 
   historyRequestInFlight = (async () => {
@@ -8204,7 +8240,6 @@ async function loadHistoryPanel(force = false) {
       if (!rows.length) {
         tbody.innerHTML = '<tr><td colspan="6" class="muted">Sin transacciones</td></tr>';
         tbody.dataset.loaded = "1";
-        tbody.dataset.loadedAt = String(Date.now());
         return;
       }
 
@@ -8227,7 +8262,6 @@ async function loadHistoryPanel(force = false) {
         </tr>`;
       }).join("");
       tbody.dataset.loaded = "1";
-      tbody.dataset.loadedAt = String(Date.now());
     } catch (err) {
       console.error("Error cargando historial:", err);
       const message = err?.name === "AbortError"
