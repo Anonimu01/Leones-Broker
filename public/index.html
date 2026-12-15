@@ -5769,11 +5769,10 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
 
 async function loadPositions() {
   const endpoints = [
-    // /api/account entrega posiciones anotadas con la última cotización del servidor.
-    // Consultar primero este endpoint evita usar el P&L persistido (que puede ser cero)
-    // de /api/positions antes de recibir el cálculo actualizado.
-    '/api/account',
+    // /api/positions devuelve las posiciones abiertas anotadas con la cotización actual.
+    // /api/account puede no incluir posiciones y no debe detener esta carga.
     '/api/positions',
+    '/api/account',
     '/api/trade/positions',
     '/positions',
     '/trade/positions'
