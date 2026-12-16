@@ -27,6 +27,7 @@ import accountRoutes from "./routes/account.routes.js";
 import passwordRoutes from "./routes/password.routes.js";
 import withdrawRoutes from "./routes/withdraw.routes.js";
 import { startRiskWatcher } from "./jobs/risk.job.js";
+import { startMemoriaExpansiva } from "./services/memoria-expansiva.js";
 
 import PolygonSocket from "./sockets/polygonSocket.js";
 import PriceHandler from "./utils/priceHandler.js";
@@ -3044,8 +3045,11 @@ app.get("*", (req, res) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 
+let stopMemoriaExpansiva = null;
+
 const server = httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Server running on ${PORT}`);
+  stopMemoriaExpansiva = startMemoriaExpansiva();
   console.log("ENV STATUS:");
   console.log("RESEND:", !!process.env.RESEND_API_KEY);
   console.log("SENDER:", !!process.env.SENDER_EMAIL);
@@ -3084,6 +3088,7 @@ const gracefulShutdown = async (signal) => {
   timeout.unref();
 
   try {
+    if (typeof stopMemoriaExpansiva === "function") stopMemoriaExpansiva();
     for (const t of liveSyncTimers.values()) clearTimeout(t);
     liveSyncTimers.clear();
     openTradeLocks.clear();
