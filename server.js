@@ -130,7 +130,22 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, "public"), {
+  // Cache control only for public static assets; API responses are not cached here.
+  maxAge: 0,
+  setHeaders(res, filePath) {
+    const extension = path.extname(filePath).toLowerCase();
+    if (extension === ".js" || extension === ".css") {
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return;
+    }
+    if ([".avif", ".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf"].includes(extension)) {
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return;
+    }
+    res.setHeader("Cache-Control", "no-cache");
+  }
+}));
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
