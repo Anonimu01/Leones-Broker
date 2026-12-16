@@ -136,11 +136,11 @@ app.use(express.static(path.join(__dirname, "public"), {
   setHeaders(res, filePath) {
     const extension = path.extname(filePath).toLowerCase();
     if (extension === ".js" || extension === ".css") {
-      res.setHeader("Cache-Control", "public, max-age=300");
+      res.setHeader("Cache-Control", "no-cache");
       return;
     }
     if ([".avif", ".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf"].includes(extension)) {
-      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("Cache-Control", "public, max-age=3600");
       return;
     }
     res.setHeader("Cache-Control", "no-cache");
