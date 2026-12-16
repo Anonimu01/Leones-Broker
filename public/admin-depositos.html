@@ -1,9 +1,85 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administración de depósitos | Leones Broker</title>
-<style>:root{color-scheme:dark;--gold:#d4aa45}*{box-sizing:border-box}body{margin:0;background:#0b0b0b;color:#eee;font:15px system-ui;padding:24px}main{max-width:1000px;margin:auto}.card{background:#171717;border:1px solid #39332a;border-radius:14px;padding:20px;margin:16px 0}h1{color:var(--gold)}input,button{padding:11px;border-radius:8px;font:inherit}input{background:#090909;border:1px solid #555;color:#fff;width:min(100%,520px)}button{background:var(--gold);border:0;font-weight:700;cursor:pointer;margin:4px}button:disabled{opacity:.5}.row{display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid #333}.muted{color:#aaa}</style></head>
-<body><main><a href="/" style="color:var(--gold)">← Leones Broker</a><section class="card"><h1>Depósitos pendientes de recuperación</h1><p class="muted">Los depósitos se acreditan automáticamente al confirmarse el pago. Esta pantalla permite recuperar manualmente solo los casos que queden pendientes por un error técnico. La clave solo se conserva en esta pestaña.</p><input id="key" type="password" autocomplete="current-password" placeholder="Clave administrativa"><button id="load">Cargar depósitos</button><p id="message" class="muted" role="status"></p></section><section class="card"><div id="list" class="muted">No se han cargado depósitos.</div></section></main>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administración de depósitos | Leones Broker</title>
+<style>
+:root{color-scheme:dark;--gold:#d4aa45}*{box-sizing:border-box}
+body{margin:0;background:#0b0b0b;color:#eee;font:15px system-ui;padding:24px}
+main{max-width:1100px;margin:auto}.card{background:#171717;border:1px solid #39332a;border-radius:14px;padding:20px;margin:16px 0}
+h1{color:var(--gold)}input,button{padding:11px;border-radius:8px;font:inherit}
+input{background:#090909;border:1px solid #555;color:#fff;width:min(100%,520px)}
+button{background:var(--gold);border:0;font-weight:700;cursor:pointer;margin:4px}button:disabled{opacity:.5}
+.row{display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid #333}
+.muted{color:#aaa}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:16px}
+.stat{background:#0e0e0e;border:1px solid #383838;border-radius:10px;padding:13px}.stat strong{display:block;font-size:23px;color:var(--gold)}
+.status{display:inline-block;padding:4px 9px;border-radius:20px;background:#333;font-size:12px;margin-top:5px}
+.status.credited{background:#123c2b;color:#8ce0ad}.status.failed,.status.cancelled{background:#4a2020;color:#ffaaaa}
+.status.waiting,.status.paid_pending_admin{background:#493b1b;color:#f5d47a}
+</style>
+</head>
+<body><main>
+<a href="/" style="color:var(--gold)">← Leones Broker</a>
+<section class="card">
+<h1>Supervisión automática de depósitos Dodo</h1>
+<p class="muted">Esta pantalla consulta periódicamente los depósitos y muestra si Dodo confirmó el pago, si el saldo ya fue acreditado, si el pago sigue pendiente o si falló. La acreditación normal la ejecuta automáticamente el webhook al confirmar el pago exitoso; no requiere aprobación manual. La recuperación manual solo aparece si una acreditación quedó pendiente por un error técnico.</p>
+<input id="key" type="password" autocomplete="current-password" placeholder="Clave administrativa">
+<button id="load">Consultar ahora</button>
+<p id="message" class="muted" role="status">Introduce la clave administrativa para comenzar.</p>
+<div class="stats">
+<div class="stat">Total consultados<strong id="total">—</strong></div>
+<div class="stat">Acreditados<strong id="credited">—</strong></div>
+<div class="stat">Esperando pago<strong id="waiting">—</strong></div>
+<div class="stat">En recuperación<strong id="processing">—</strong></div>
+<div class="stat">Fallidos / cancelados<strong id="failed">—</strong></div>
+</div>
+</section>
+<section class="card"><h2>Actividad de depósitos</h2><div id="list" class="muted">Todavía no se han consultado depósitos.</div></section>
+</main>
 <script>
-(()=>{let key="";const input=document.getElementById("key"),msg=document.getElementById("message"),list=document.getElementById("list"),load=document.getElementById("load");function headers(){return{"Content-Type":"application/json","x-admin-api-key":key};}
-async function refresh(){key=input.value.trim();if(!key){msg.textContent="Introduce la clave administrativa.";return;}load.disabled=true;msg.textContent="Consultando depósitos…";try{const r=await fetch("/api/deposits/admin/pending",{headers:headers()});const d=await r.json();if(!r.ok)throw Error(d.error||"No autorizado");list.innerHTML="";if(!d.deposits?.length){list.textContent="No hay depósitos pendientes.";msg.textContent="Consulta completada.";return;}d.deposits.forEach(dep=>{const row=document.createElement("div");row.className="row";const details=document.createElement("div");const name=dep.userId?.name||"Cliente";const email=dep.userId?.email||"";details.textContent=name+" · "+email+" · "+new Intl.NumberFormat("es-DO",{style:"currency",currency:dep.currency||"USD"}).format(dep.amountMinor/100)+" · "+new Date(dep.paidAt||dep.createdAt).toLocaleString("es-DO");const btn=document.createElement("button");btn.textContent="Recuperar acreditación";btn.addEventListener("click",async()=>{if(!confirm("¿Confirmas recuperar la acreditación de este depósito a la wallet de "+name+"?"))return;btn.disabled=true;try{const cr=await fetch("/api/deposits/admin/"+encodeURIComponent(dep._id)+"/credit",{method:"POST",headers:headers(),body:JSON.stringify({note:"Aprobado desde administración"})});const result=await cr.json();if(!cr.ok)throw Error(result.error||"No se pudo acreditar");msg.textContent="Depósito recuperado y acreditado correctamente.";await refresh();}catch(e){msg.textContent=e.message;btn.disabled=false;}});row.append(details,btn);list.append(row);});msg.textContent=d.deposits.length+" depósito(s) pendiente(s).";}catch(e){msg.textContent=e.message;list.textContent="No fue posible cargar los depósitos.";}finally{load.disabled=false;}}
-load.addEventListener("click",refresh);})();
+(()=> {
+ let key="",timer=null;
+ const input=document.getElementById("key"),msg=document.getElementById("message"),list=document.getElementById("list"),load=document.getElementById("load");
+ const ids=["total","credited","waiting","processing","failed"];
+ const labels={checkout_created:"Esperando confirmación de pago",paid_pending_admin:"Pago confirmado · requiere revisión técnica",credited:"Pago exitoso · saldo acreditado",failed:"Pago fallido",cancelled:"Pago cancelado"};
+ const money=(amount,currency)=>new Intl.NumberFormat("es-DO",{style:"currency",currency:currency||"USD"}).format((Number(amount)||0)/100);
+ function headers(){return{"Content-Type":"application/json","x-admin-api-key":key};}
+ function node(tag,text,className){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
+ async function refresh(){
+  key=input.value.trim();if(!key){msg.textContent="Introduce la clave administrativa.";return;}
+  load.disabled=true;msg.textContent="Actualizando estados desde el servidor…";
+  try{
+   const response=await fetch("/api/deposits/admin/status",{headers:headers(),cache:"no-store"});
+   const data=await response.json();if(!response.ok)throw Error(data.error||"No se pudo consultar la administración.");
+   const counts=data.counts||{};ids.forEach(id=>document.getElementById(id).textContent=counts[id]??0);
+   list.replaceChildren();
+   if(!data.deposits?.length)list.append(node("p","No hay depósitos registrados."));
+   for(const dep of data.deposits||[]){
+    const row=node("div","","row"),info=node("div"),name=dep.userId?.name||"Cliente",email=dep.userId?.email||"";
+    info.append(node("strong",name+" · "+email));
+    info.append(node("div",money(dep.amountMinor,dep.currency)+" · "+new Date(dep.paidAt||dep.createdAt).toLocaleString("es-DO"),"muted"));
+    info.append(node("span",labels[dep.status]||dep.status,"status "+dep.status));
+    row.append(info);
+    if(dep.status==="paid_pending_admin"){
+     const btn=node("button","Reintentar acreditación");
+     btn.addEventListener("click",async()=>{
+      btn.disabled=true;
+      try{
+       const cr=await fetch("/api/deposits/admin/"+encodeURIComponent(dep._id)+"/credit",{method:"POST",headers:headers(),body:JSON.stringify({note:"Recuperación técnica desde administración"})});
+       const result=await cr.json();if(!cr.ok)throw Error(result.error||"No se pudo recuperar la acreditación.");
+       msg.textContent="Acreditación recuperada. Actualizando saldo y estado…";await refresh();
+      }catch(error){msg.textContent=error.message;btn.disabled=false;}
+     });
+     row.append(btn);
+    }
+    list.append(row);
+   }
+   const checked=data.checkedAt?new Date(data.checkedAt).toLocaleTimeString("es-DO"):"ahora";
+   msg.textContent="Estado actualizado a las "+checked+". Actualización automática cada 10 segundos.";
+  }catch(error){msg.textContent=error.message;list.replaceChildren(node("p","No fue posible cargar el estado de los depósitos."));}
+  finally{load.disabled=false;}
+ }
+ load.addEventListener("click",()=>{if(timer)clearInterval(timer);refresh();timer=setInterval(refresh,10000);});
+ input.addEventListener("keydown",event=>{if(event.key==="Enter")load.click();});
+})();
 </script></body></html>
