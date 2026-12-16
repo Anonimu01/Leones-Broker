@@ -26,6 +26,7 @@ import tradeRoutes from "./routes/trade.routes.js";
 import accountRoutes from "./routes/account.routes.js";
 import passwordRoutes from "./routes/password.routes.js";
 import withdrawRoutes from "./routes/withdraw.routes.js";
+import depositRoutes from "./routes/deposit.routes.js";
 import { startRiskWatcher } from "./jobs/risk.job.js";
 import { startMemoriaExpansiva } from "./services/memoria-expansiva.js";
 
@@ -128,7 +129,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "10mb", verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public"), {
   // Cache control only for public static assets; API responses are not cached here.
@@ -2648,6 +2649,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/verification", verificationRoutes);
 app.use("/api/wallet", walletRoutes);
+app.use("/api/deposits", depositRoutes);
 app.use("/api/positions", positionsRoutes);
 app.use("/api/trade", tradeRoutes);
 app.use("/api/account", accountRoutes);
