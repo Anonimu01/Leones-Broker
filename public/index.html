@@ -4529,7 +4529,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       });
       document.body.appendChild(button);
     }
-    const candidates = [account.walletBalance, account.balance, account.bal, account.deposit, account.funds, account.balanceOwn];
+    const candidates = [account.balance, account.bal, account.walletBalance, account.deposit, account.funds, account.balanceOwn];
     const rawBalance = candidates.find(value => value !== null && value !== undefined && value !== '');
     const balance = rawBalance === undefined ? NaN : Number(rawBalance);
     const authenticated = !!(getToken() && getToken() !== 'null' && getToken() !== 'undefined');
