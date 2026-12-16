@@ -3073,6 +3073,21 @@ if (resetForm) {
     display:block;
   }
 
+  /* Acceso directo a depósitos: solo aparece para la cuenta autenticada sin saldo. */
+  .zero-balance-deposit-button{
+    position:fixed;right:22px;bottom:84px;z-index:1000000;
+    display:none;align-items:center;justify-content:center;gap:10px;
+    padding:13px 19px;border:1px solid rgba(212,175,55,.55);border-radius:999px;
+    background:linear-gradient(135deg,#e4c45b,#c79b25);color:#171208;
+    font:800 14px Inter,system-ui,sans-serif;cursor:pointer;
+    box-shadow:0 10px 28px rgba(0,0,0,.48),0 0 0 3px rgba(212,175,55,.10);
+  }
+  .zero-balance-deposit-button:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .zero-balance-deposit-button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+  @media(max-width:600px){
+    .zero-balance-deposit-button{right:14px;bottom:82px;padding:12px 16px;font-size:13px}
+  }
+
   .menu-item{padding:12px 14px;border-radius:8px;color:var(--muted);display:flex;align-items:center;gap:10px;cursor:pointer;margin-bottom:8px;font-weight:700;font-size:14px}
   .menu-item.active{background:linear-gradient(90deg, rgba(212,175,55,0.08), rgba(201,161,46,0.03));color:var(--gold);box-shadow: inset 0 0 0 1px rgba(212,175,55,0.04);}
 
@@ -4493,9 +4508,49 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     );
   }
 
+  function syncZeroBalanceDepositButton(account = state.account || {}) {
+    let button = document.getElementById('zeroBalanceDepositButton');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'zeroBalanceDepositButton';
+      button.type = 'button';
+      button.className = 'zero-balance-deposit-button';
+      button.innerHTML = '<i class="fa-solid fa-wallet" aria-hidden="true"></i><span>Depositar fondos</span>';
+      button.setAttribute('aria-label', 'Depositar fondos con Dodo Payments');
+      button.addEventListener('click', () => {
+        const depositMenu = document.querySelector('#privateArea_full [data-target="depositPanel"]');
+        if (depositMenu) depositMenu.click();
+        window.setTimeout(() => {
+          const amount = document.getElementById('dodo-deposit-amount');
+          const form = document.getElementById('dodoDepositForm');
+          if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (amount) amount.focus({ preventScroll: true });
+        }, 180);
+      });
+      document.body.appendChild(button);
+    }
+    const candidates = [account.walletBalance, account.balance, account.bal, account.deposit, account.funds, account.balanceOwn];
+    const rawBalance = candidates.find(value => value !== null && value !== undefined && value !== '');
+    const balance = rawBalance === undefined ? NaN : Number(rawBalance);
+    const authenticated = !!(getToken() && getToken() !== 'null' && getToken() !== 'undefined');
+    button.style.display = authenticated && Number.isFinite(balance) && balance <= 0 ? 'flex' : 'none';
+    button.setAttribute('aria-hidden', button.style.display === 'none' ? 'true' : 'false');
+  }
+
+  window.addEventListener('leones:loggedOut', () => {
+    const button = document.getElementById('zeroBalanceDepositButton');
+    if (button) button.style.display = 'none';
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === 'token' || event.key === 'BROKER_TOKEN' || event.key === 'BROKERPRO_SESSION_USER') {
+      syncZeroBalanceDepositButton({});
+    }
+  });
+
   function syncAccountView(account = {}) {
     const safeAccount = account && typeof account === 'object' ? account : {};
     state.account = safeAccount;
+    syncZeroBalanceDepositButton(safeAccount);
 
     const name = getAccountNameSource(safeAccount);
     const email = safeAccount.email || getUser().email || '--';
