@@ -141,7 +141,79 @@ router.get("/mine", authMiddleware, async (req, res) => {
   }
 });
 
-// Dodo confirma el pago; los fondos quedan pendientes hasta la aprobación administrativa.
+// Acredita una vez, dentro de una transacción, después de validar el pago de Dodo.
+async function creditDepositAutomatically(depositId) {
+  const session = await mongoose.startSession();
+  let credited;
+  try {
+    await session.withTransaction(async () => {
+      const deposit = await Deposit.findOneAndUpdate(
+        { _id: depositId, status: "paid_pending_admin" },
+        {
+          $set: {
+            status: "credited",
+            creditedAt: new Date(),
+            creditedBy: "dodo_webhook_auto",
+            adminNote: "Acreditación automática tras confirmación del pago Dodo Payments."
+          }
+        },
+        { new: true, session }
+      );
+
+      if (!deposit) {
+        const latest = await Deposit.findById(depositId).session(session).lean();
+        if (latest?.status === "credited") {
+          credited = {
+            depositId: String(latest._id),
+            userId: String(latest.userId),
+            alreadyCredited: true
+          };
+          return;
+        }
+        throw new Error("deposit_not_pending");
+      }
+
+      const user = await User.findById(deposit.userId).session(session);
+      if (!user) throw new Error("deposit_user_not_found");
+
+      const amount = deposit.amountMinor / 100;
+      const wallet = await Wallet.findOneAndUpdate(
+        { user: user._id },
+        { $inc: { balanceOwn: amount } },
+        { new: true, upsert: true, setDefaultsOnInsert: true, session }
+      );
+      const balanceAfter = Number(wallet.balanceOwn) || 0;
+      const balanceBefore = balanceAfter - amount;
+
+      await Transaction.create([{
+        user: user._id,
+        userId: String(user._id),
+        type: "deposit",
+        amount,
+        status: "completed",
+        note: "Depósito Dodo Payments acreditado automáticamente",
+        balanceBefore,
+        balanceAfter,
+        meta: { depositId: String(deposit._id), paymentId: deposit.paymentId, provider: "dodo" },
+        source: "routes/deposit.routes.js",
+        createdAt: new Date()
+      }], { session });
+
+      credited = {
+        depositId: String(deposit._id),
+        userId: String(user._id),
+        amount,
+        balanceAfter,
+        alreadyCredited: false
+      };
+    });
+    return credited;
+  } finally {
+    await session.endSession();
+  }
+}
+
+// Dodo confirma el pago y el servidor acredita automáticamente la wallet.
 router.post("/webhook", (req, res, next) => {
   if (!verifyDodoWebhook(req)) return res.status(401).json({ ok: false, error: "invalid_webhook_signature" });
   next();
@@ -176,36 +248,44 @@ router.post("/webhook", (req, res, next) => {
     if (deposit.paymentId && deposit.paymentId !== paymentId) {
       return res.status(409).json({ ok: false, error: "payment_already_linked" });
     }
-    if (deposit.status === "paid_pending_admin" || deposit.status === "credited") {
-      return res.json({ ok: true, status: deposit.status });
+    if (deposit.status === "credited") {
+      return res.json({ ok: true, status: "credited", alreadyCredited: true });
     }
-    if (deposit.status !== "checkout_created") {
+    if (deposit.status !== "checkout_created" && deposit.status !== "paid_pending_admin") {
       return res.status(409).json({ ok: false, error: "deposit_not_payable" });
     }
 
-    const updated = await Deposit.findOneAndUpdate(
-      { _id: deposit._id, status: "checkout_created" },
-      {
-        $set: {
-          status: "paid_pending_admin",
-          paymentId,
-          webhookEventId,
-          paidAt: new Date()
+    if (deposit.status === "checkout_created") {
+      const updated = await Deposit.findOneAndUpdate(
+        { _id: deposit._id, status: "checkout_created" },
+        {
+          $set: {
+            status: "paid_pending_admin",
+            paymentId,
+            webhookEventId,
+            paidAt: new Date()
+          }
+        },
+        { new: true }
+      );
+      if (!updated) {
+        const latest = await Deposit.findById(deposit._id).lean();
+        if (latest?.status === "credited") {
+          return res.json({ ok: true, status: "credited", alreadyCredited: true });
         }
-      },
-      { new: true }
-    );
-    if (!updated) {
-      const latest = await Deposit.findById(deposit._id).lean();
-      if (latest && (latest.status === "paid_pending_admin" || latest.status === "credited")) {
-        return res.json({ ok: true, status: latest.status });
+        if (!latest || latest.status !== "paid_pending_admin") {
+          return res.status(409).json({ ok: false, error: "deposit_state_changed" });
+        }
       }
-      return res.status(409).json({ ok: false, error: "deposit_state_changed" });
     }
-    return res.json({ ok: true, status: updated.status });
+
+    // Si la transacción falla, se devuelve 500 para que Dodo reintente el webhook.
+    const result = await creditDepositAutomatically(deposit._id);
+    return res.json({ ok: true, status: "credited", credited: result });
   } catch (error) {
-    console.error("[DODO] webhook error:", error?.message || error);
-    return res.status(500).json({ ok: false, error: "webhook_processing_error" });
+    console.error("[DODO] automatic credit webhook error:", error?.message || error);
+    const status = error.message === "deposit_user_not_found" ? 404 : 500;
+    return res.status(status).json({ ok: false, error: "automatic_deposit_credit_failed" });
   }
 });
 
