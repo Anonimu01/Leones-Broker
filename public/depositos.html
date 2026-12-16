@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Depositar | Leones Broker</title>
+<style>
+:root{color-scheme:dark;--gold:#d4aa45;--bg:#0b0b0b;--card:#171717;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f4f4;font:16px system-ui,Arial;padding:24px}
+main{max-width:650px;margin:5vh auto}.card{background:var(--card);border:1px solid #34302a;border-radius:16px;padding:24px;margin:16px 0}
+h1,h2{color:var(--gold)}label{display:block;margin:14px 0 6px}input,button{font:inherit;border-radius:9px;padding:12px;width:100%}input{background:#090909;border:1px solid #555;color:white}button{background:var(--gold);border:0;color:#151515;font-weight:800;cursor:pointer;margin-top:12px}button:disabled{opacity:.5;cursor:wait}.muted{color:var(--muted)}.item{padding:12px 0;border-bottom:1px solid #333;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.status{color:var(--gold)}
+</style>
+</head>
+<body><main>
+<a href="/" style="color:var(--gold)">← Volver a Leones Broker</a>
+<section class="card">
+<h1>Depositar fondos</h1>
+<p class="muted">Elige el importe. El pago se procesa de forma segura con Dodo Payments. Después de la confirmación, administración revisará y acreditará el depósito.</p>
+<form id="deposit-form">
+<label for="amount">Importe en USD</label>
+<input id="amount" name="amount" type="number" min="5" max="10000" step="0.01" placeholder="Ej. 50.00" required>
+<button id="pay" type="submit">Continuar al pago</button>
+</form><p id="message" role="status" class="muted"></p>
+</section>
+<section class="card"><h2>Mis depósitos</h2><div id="history" class="muted">Cargando historial…</div></section>
+</main>
+<script>
+(() => {
+ const token=()=>localStorage.getItem("token")||localStorage.getItem("BROKER_TOKEN")||"";
+ const form=document.getElementById("deposit-form"),button=document.getElementById("pay"),message=document.getElementById("message"),history=document.getElementById("history");
+ const money=(minor,currency)=>new Intl.NumberFormat("es-DO",{style:"currency",currency:currency||"USD"}).format((Number(minor)||0)/100);
+ const statusLabel={checkout_created:"Esperando pago",paid_pending_admin:"Pago confirmado · pendiente de administración",credited:"Acreditado",failed:"No completado",cancelled:"Cancelado"};
+ async function load(){if(!token()){history.textContent="Inicia sesión para consultar tus depósitos.";return;}try{const r=await fetch("/api/deposits/mine",{headers:{Authorization:"Bearer "+token()}});const d=await r.json();if(!r.ok)throw Error(d.error||"No se pudo cargar");history.innerHTML="";if(!d.deposits?.length){history.textContent="Todavía no tienes depósitos.";return;}d.deposits.forEach(x=>{const row=document.createElement("div");row.className="item";const left=document.createElement("span");left.textContent=new Date(x.createdAt).toLocaleString("es-DO");const right=document.createElement("strong");right.textContent=money(x.amountMinor,x.currency)+" · "+(statusLabel[x.status]||x.status);row.append(left,right);history.append(row);});}catch(e){history.textContent=e.message;}}
+ form.addEventListener("submit",async e=>{e.preventDefault();if(!token()){message.textContent="Inicia sesión antes de depositar.";return;}button.disabled=true;message.textContent="Creando el checkout…";try{const r=await fetch("/api/deposits/checkout",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token()},body:JSON.stringify({amount:Number(document.getElementById("amount").value)})});const d=await r.json();if(!r.ok||!d.checkoutUrl)throw Error(d.error||"No se pudo crear el pago");window.location.assign(d.checkoutUrl);}catch(e){message.textContent=e.message;button.disabled=false;}});
+ load();
+})();
+</script>
+</body></html>
