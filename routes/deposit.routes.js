@@ -113,8 +113,18 @@ router.post("/checkout", authMiddleware, async (req, res) => {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.checkout_url) {
       await Deposit.updateOne({ _id: deposit._id, status: "checkout_created" }, { $set: { status: "failed" } });
-      console.error("[DODO] checkout failed:", response.status, payload);
-      return res.status(502).json({ ok: false, error: "checkout_creation_failed" });
+      const providerCode = String(payload?.code || payload?.error?.code || payload?.type || "unknown");
+      console.error("[DODO] checkout failed:", {
+        status: response.status,
+        code: providerCode,
+        message: String(payload?.message || payload?.error?.message || "No message returned").slice(0, 500)
+      });
+      return res.status(502).json({
+        ok: false,
+        error: "Dodo rechazó la creación del checkout (HTTP " + response.status + ", código " + providerCode + ").",
+        providerStatus: response.status,
+        providerCode
+      });
     }
 
     await Deposit.updateOne(
