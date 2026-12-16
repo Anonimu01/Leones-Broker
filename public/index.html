@@ -3394,21 +3394,21 @@ if (resetForm) {
         </div>
       </section>
 
-      <!-- DEPOSIT PANEL (no tocar) -->
+      <!-- DEPÓSITOS DODO PAYMENTS: integrado en el panel privado del usuario -->
       <section class="panel" id="depositPanel" style="display:none">
-        <div class="title">Depósito</div>
-        <div class="muted">Opciones: Transferencia bancaria / Crypto</div>
+        <div class="title">Depositar fondos</div>
+        <div class="muted">Paga de forma segura con Dodo Payments. Al confirmarse el pago, el sistema acreditará automáticamente el importe en tu saldo.</div>
         <div style="margin-top:12px" class="table-box">
-          <form>
-            <label class="muted-small">Monto</label>
-            <input class="form-input" type="number" step="0.01" required id="tx-amount-deposit">
-            <label class="muted-small">Método</label>
-            <select class="form-select" style="margin-bottom:8px" id="tx-method-deposit">
-              <option>Transferencia</option>
-              <option>Crypto</option>
-            </select>
-            <button class="btn-primary" type="submit">Enviar</button>
+          <form id="dodoDepositForm">
+            <label class="muted-small" for="dodo-deposit-amount">Importe del depósito (USD)</label>
+            <input class="form-input" type="number" min="5" max="10000" step="0.01" required id="dodo-deposit-amount" placeholder="Ej. 25.00">
+            <button class="btn-primary" id="dodoDepositButton" type="submit" style="margin-top:10px;width:100%">Continuar con Dodo Payments</button>
+            <p id="dodoDepositMessage" class="muted" role="status" aria-live="polite" style="margin-top:10px"></p>
           </form>
+        </div>
+        <div class="table-box" style="margin-top:12px;padding:12px">
+          <div style="font-weight:600;margin-bottom:8px">Mis depósitos recientes</div>
+          <div id="dodoDepositHistory" class="muted">Cargando historial…</div>
         </div>
       </section>
 
@@ -8323,5 +8323,58 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
         
+
+<script>
+(function () {
+  'use strict';
+  const form = document.getElementById('dodoDepositForm');
+  if (!form || form.dataset.bound === '1') return;
+  form.dataset.bound = '1';
+  const amountInput = document.getElementById('dodo-deposit-amount');
+  const submitButton = document.getElementById('dodoDepositButton');
+  const message = document.getElementById('dodoDepositMessage');
+  const history = document.getElementById('dodoDepositHistory');
+  const token = () => localStorage.getItem('token') || localStorage.getItem('BROKER_TOKEN') || '';
+  const money = (minor, currency) => new Intl.NumberFormat('es-DO', {style:'currency',currency:currency || 'USD'}).format((Number(minor)||0)/100);
+  async function request(path, options = {}) {
+    const response = await fetch(path, {credentials:'include',...options,headers:{...(options.headers||{}),Authorization:'Bearer '+token(),...(options.body?{'Content-Type':'application/json'}:{})}});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || 'No se pudo completar la solicitud.');
+    return data;
+  }
+  async function loadDepositHistory() {
+    if (!history) return;
+    try {
+      const result = await request('/api/deposits/mine');
+      const rows = Array.isArray(result.deposits) ? result.deposits : [];
+      if (!rows.length) { history.textContent = 'Todavía no tienes depósitos.'; return; }
+      history.innerHTML = rows.map(item => {
+        const status = item.status === 'credited' ? 'Acreditado automáticamente' : item.status === 'paid_pending_admin' ? 'Pago confirmado; acreditación en proceso' : item.status === 'checkout_created' ? 'Esperando el pago' : item.status === 'failed' ? 'No se pudo crear el pago' : String(item.status || 'En proceso');
+        return '<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span>'+money(item.amountMinor,item.currency)+'</span><span>'+status+'</span></div>';
+      }).join('');
+    } catch (error) { history.textContent = 'No se pudo cargar el historial de depósitos.'; console.error('[DODO] deposit history:',error); }
+  }
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const amount = Number(amountInput.value);
+    if (!Number.isFinite(amount) || amount < 5 || amount > 10000 || Math.round(amount*100) !== amount*100) { message.textContent = 'Introduce un importe válido entre 5 y 10,000 USD, con máximo dos decimales.'; return; }
+    if (!token()) { message.textContent = 'Tu sesión expiró. Inicia sesión nuevamente.'; return; }
+    submitButton.disabled = true; submitButton.textContent = 'Conectando con Dodo Payments…'; message.textContent = 'Creando el pago seguro…';
+    try {
+      const result = await request('/api/deposits/checkout',{method:'POST',body:JSON.stringify({amount})});
+      if (!result.checkoutUrl) throw new Error('Dodo Payments no devolvió el enlace de pago.');
+      message.textContent = 'Abriendo Dodo Payments para completar el pago…';
+      window.location.assign(result.checkoutUrl);
+    } catch (error) {
+      message.textContent = error.message === 'dodo_not_configured' ? 'Dodo Payments todavía no está configurado en el servidor.' : 'No se pudo iniciar el pago. '+error.message;
+      submitButton.disabled = false; submitButton.textContent = 'Continuar con Dodo Payments';
+    }
+  });
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('deposit') === 'return') { message.textContent = 'Regresaste de Dodo Payments. El servidor confirmará el pago y actualizará el saldo automáticamente.'; loadDepositHistory(); setTimeout(loadDepositHistory,4000); }
+  loadDepositHistory();
+})();
+</script>
+
 </body>
 </html>
