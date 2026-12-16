@@ -8,7 +8,7 @@ import Transaction from "../utils/transactions.js";
 import authMiddleware from "../middlewares/auth.middleware.js";
 
 const router = express.Router();
-const PRODUCT_ID = process.env.DODO_PRODUCT_ID || "pdt_0NuDZVvIUW9RmnVZvFPjT";
+const PRODUCT_ID = process.env.DODO_PRODUCT_ID || "pdt_0NtmaK8BmDNPBSJEs9hqI";
 const API_VERSION = process.env.DODO_API_VERSION || "2025-03-01";
 
 function dodoBaseUrl() {
