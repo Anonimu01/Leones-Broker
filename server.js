@@ -27,6 +27,7 @@ import accountRoutes from "./routes/account.routes.js";
 import passwordRoutes from "./routes/password.routes.js";
 import withdrawRoutes from "./routes/withdraw.routes.js";
 import { startRiskWatcher } from "./jobs/risk.job.js";
+import { startMemoriaExpansiva } from "./services/memoria-expansiva.js";
 
 import PolygonSocket from "./sockets/polygonSocket.js";
 import PriceHandler from "./utils/priceHandler.js";
@@ -129,7 +130,22 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, "public"), {
+  // Cache control only for public static assets; API responses are not cached here.
+  maxAge: 0,
+  setHeaders(res, filePath) {
+    const extension = path.extname(filePath).toLowerCase();
+    if (extension === ".js" || extension === ".css") {
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return;
+    }
+    if ([".avif", ".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf"].includes(extension)) {
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      return;
+    }
+    res.setHeader("Cache-Control", "no-cache");
+  }
+}));
 app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -3044,8 +3060,11 @@ app.get("*", (req, res) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 
+let stopMemoriaExpansiva = null;
+
 const server = httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Server running on ${PORT}`);
+  stopMemoriaExpansiva = startMemoriaExpansiva();
   console.log("ENV STATUS:");
   console.log("RESEND:", !!process.env.RESEND_API_KEY);
   console.log("SENDER:", !!process.env.SENDER_EMAIL);
@@ -3084,6 +3103,7 @@ const gracefulShutdown = async (signal) => {
   timeout.unref();
 
   try {
+    if (typeof stopMemoriaExpansiva === "function") stopMemoriaExpansiva();
     for (const t of liveSyncTimers.values()) clearTimeout(t);
     liveSyncTimers.clear();
     openTradeLocks.clear();
