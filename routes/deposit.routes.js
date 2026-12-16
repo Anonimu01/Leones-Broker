@@ -289,7 +289,30 @@ router.post("/webhook", (req, res, next) => {
   }
 });
 
-// Panel administrativo: la lista solo expone depósitos que esperan aprobación.
+// Panel administrativo: estado completo y actualizado de depósitos Dodo.
+// El webhook es quien confirma el pago y acredita la wallet; este endpoint solo refleja el resultado.
+router.get("/admin/status", requireAdmin, async (req, res) => {
+  try {
+    const deposits = await Deposit.find({})
+      .populate("userId", "name email")
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+    const counts = {
+      total: deposits.length,
+      credited: deposits.filter((item) => item.status === "credited").length,
+      waiting: deposits.filter((item) => item.status === "checkout_created").length,
+      processing: deposits.filter((item) => item.status === "paid_pending_admin").length,
+      failed: deposits.filter((item) => item.status === "failed" || item.status === "cancelled").length
+    };
+    return res.json({ ok: true, counts, deposits, checkedAt: new Date().toISOString() });
+  } catch (error) {
+    console.error("[DODO] admin status error:", error?.message || error);
+    return res.status(500).json({ ok: false, error: "admin_deposit_status_error" });
+  }
+});
+
+// Compatibilidad: solo casos que requieren recuperación técnica, nunca aprobación normal.
 router.get("/admin/pending", requireAdmin, async (req, res) => {
   try {
     const deposits = await Deposit.find({ status: "paid_pending_admin" })
