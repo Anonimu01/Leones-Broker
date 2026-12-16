@@ -90,7 +90,7 @@ router.post("/checkout", authMiddleware, async (req, res) => {
       currency
     });
 
-    const response = await fetch(dodoBaseUrl() + "/checkout-sessions", {
+    const response = await fetch(dodoBaseUrl() + "/checkouts", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + process.env.DODO_PAYMENTS_API_KEY,
