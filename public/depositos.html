@@ -14,7 +14,7 @@ h1,h2{color:var(--gold)}label{display:block;margin:14px 0 6px}input,button{font:
 <a href="/" style="color:var(--gold)">← Volver a Leones Broker</a>
 <section class="card">
 <h1>Depositar fondos</h1>
-<p class="muted">Elige el importe. El pago se procesa de forma segura con Dodo Payments. Después de la confirmación, administración revisará y acreditará el depósito.</p>
+<p class="muted">Elige el importe. El pago se procesa de forma segura con Dodo Payments. Cuando Dodo Payments confirme el pago, el sistema acreditará automáticamente el importe en tu wallet.</p>
 <form id="deposit-form">
 <label for="amount">Importe en USD</label>
 <input id="amount" name="amount" type="number" min="5" max="10000" step="0.01" placeholder="Ej. 50.00" required>
@@ -28,7 +28,7 @@ h1,h2{color:var(--gold)}label{display:block;margin:14px 0 6px}input,button{font:
  const token=()=>localStorage.getItem("token")||localStorage.getItem("BROKER_TOKEN")||"";
  const form=document.getElementById("deposit-form"),button=document.getElementById("pay"),message=document.getElementById("message"),history=document.getElementById("history");
  const money=(minor,currency)=>new Intl.NumberFormat("es-DO",{style:"currency",currency:currency||"USD"}).format((Number(minor)||0)/100);
- const statusLabel={checkout_created:"Esperando pago",paid_pending_admin:"Pago confirmado · pendiente de administración",credited:"Acreditado",failed:"No completado",cancelled:"Cancelado"};
+ const statusLabel={checkout_created:"Esperando pago",paid_pending_admin:"Pago confirmado · en proceso de acreditación automática",credited:"Acreditado automáticamente",failed:"No completado",cancelled:"Cancelado"};
  async function load(){if(!token()){history.textContent="Inicia sesión para consultar tus depósitos.";return;}try{const r=await fetch("/api/deposits/mine",{headers:{Authorization:"Bearer "+token()}});const d=await r.json();if(!r.ok)throw Error(d.error||"No se pudo cargar");history.innerHTML="";if(!d.deposits?.length){history.textContent="Todavía no tienes depósitos.";return;}d.deposits.forEach(x=>{const row=document.createElement("div");row.className="item";const left=document.createElement("span");left.textContent=new Date(x.createdAt).toLocaleString("es-DO");const right=document.createElement("strong");right.textContent=money(x.amountMinor,x.currency)+" · "+(statusLabel[x.status]||x.status);row.append(left,right);history.append(row);});}catch(e){history.textContent=e.message;}}
  form.addEventListener("submit",async e=>{e.preventDefault();if(!token()){message.textContent="Inicia sesión antes de depositar.";return;}button.disabled=true;message.textContent="Creando el checkout…";try{const r=await fetch("/api/deposits/checkout",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token()},body:JSON.stringify({amount:Number(document.getElementById("amount").value)})});const d=await r.json();if(!r.ok||!d.checkoutUrl)throw Error(d.error||"No se pudo crear el pago");window.location.assign(d.checkoutUrl);}catch(e){message.textContent=e.message;button.disabled=false;}});
  load();
