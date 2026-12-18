@@ -5774,6 +5774,7 @@ const TV_WIDGET_FRONT_CONTRACTS = {
   '6J1!': 'CME:6JH2027',
   '6N1!': 'CME:6NH2027',
   '6S1!': 'CME:6SH2027',
+  '6M1!': 'CME:6MF2027',
   'GC1!': 'COMEX:GCG2027',
   'SI1!': 'COMEX:SIH2027',
   'PL1!': 'NYMEX:PLF2027',
@@ -5782,7 +5783,7 @@ const TV_WIDGET_FRONT_CONTRACTS = {
   'NG1!': 'NYMEX:NGF2027',
   'HO1!': 'NYMEX:HOG2027',
   'RB1!': 'NYMEX:RBG2027',
-  'BZ1!': 'ICEEU:BRNG2027',
+  'BZ1!': 'ICEEUR:BRNG2027',
   'ZT1!': 'CBOT:ZTH2027',
   'ZF1!': 'CBOT:ZFH2027',
   'ZN1!': 'CBOT:ZNH2027',
@@ -5795,7 +5796,11 @@ const TV_WIDGET_FRONT_CONTRACTS = {
   'LE1!': 'CME:LEG2027',
   'HE1!': 'CME:HEG2027',
   'GF1!': 'CME:GFH2027',
+  'FC1!': 'CME:GFH2027',
+  'GE1!': 'CME:SR3H2027',
   'ZM1!': 'CBOT:ZMF2027',
+  'SM1!': 'CBOT:ZMF2027',
+  'BO1!': 'CBOT:ZLF2027',
   'ZL1!': 'CBOT:ZLF2027',
   'ZW1!': 'CBOT:ZWH2027',
   'ZC1!': 'CBOT:ZCH2027',
@@ -5855,7 +5860,7 @@ function resolveTradingViewChartSymbol(meta = {}) {
   // Accept recognized TradingView exchange prefixes as supplied by the catalogue.
   const knownTradingViewExchanges = new Set([
     'OANDA','BINANCE','NASDAQ','NYSE','AMEX','ARCA','BATS','CBOE',
-    'CME','CBOT','COMEX','NYMEX','ICEUS','ICEEU','TVC','FX','FX_IDC',
+    'CME','CBOT','COMEX','NYMEX','ICEUS','ICEEU','ICEEUR','TVC','FX','FX_IDC',
     'FOREXCOM','CAPITALCOM','PEPPERSTONE','EIGHTCAP','BLACKBULL',
     'BITSTAMP','COINBASE','KRAKEN','BYBIT','OKX','KUCOIN','GEMINI',
     'BITFINEX','TSX','LSE','JPX','HKEX','ASX','BIST','SIX'
