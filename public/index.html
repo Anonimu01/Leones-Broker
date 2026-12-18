@@ -4830,8 +4830,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       #${ROOT_ID} .broker-bottom-chart-stage{
         position:relative;
         width:100%;
-        height:clamp(640px, 88vh, 1040px);
-        min-height:640px;
+        height:clamp(720px, 92vh, 1180px);
+        min-height:720px;
         overflow:hidden;
         border-radius:14px;
         background:#050505;
@@ -4928,8 +4928,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       }
       @media (max-width:700px){
         #${ROOT_ID} .broker-bottom-chart-stage{
-          height:clamp(620px, 86vh, 860px);
-          min-height:620px;
+          height:clamp(660px, 88vh, 920px);
+          min-height:660px;
         }
         #${ROOT_ID} .broker-bottom-ticket-overlay{
           left:8px;
@@ -6007,7 +6007,12 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     renderBottomPanels();
 
     if (openChart) {
-      openTradingView(meta, 'leones_ext2_tv_chart_container').catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
+      const tradingPanel = document.getElementById('tradingPanel');
+      const tradingIsVisible = !!tradingPanel && getComputedStyle(tradingPanel).display !== 'none';
+      const chartContainerId = tradingIsVisible
+        ? 'leones_ext2_tv_chart_container_bottom'
+        : 'leones_ext2_tv_chart_container';
+      openTradingView(meta, chartContainerId).catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
     }
   }
 
@@ -8896,7 +8901,7 @@ function createFloatingTradesPanel() {
     }
 
     if (id === "tradingPanel") {
-      api.openTradingView?.();
+      api.openTradingView?.(api.activeMeta || window.TR?.activeMeta || null, 'leones_ext2_tv_chart_container_bottom');
 
       setTimeout(() => {
         fixTrading();
