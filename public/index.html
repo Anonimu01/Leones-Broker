@@ -4772,13 +4772,19 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   function ensureRoot() {
     if (!isLoggedIn()) return null;
     const host = getPrivateHost();
-    if (!host) return null;
+    const overview = document.getElementById('dashboardPanel');
+    if (!host || !overview) return null;
 
     let root = host.querySelector('#' + ROOT_ID);
     if (!root) {
       root = document.createElement('section');
       root.id = ROOT_ID;
-      host.appendChild(root);
+    }
+
+    if (root.parentElement !== overview) {
+      const overviewCards = overview.querySelector('.cards');
+      if (overviewCards) overview.insertBefore(root, overviewCards);
+      else overview.insertBefore(root, overview.firstElementChild);
     }
     return root;
   }
@@ -4790,10 +4796,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     style.textContent = `
       #${ROOT_ID}{
         width:100%;
-        max-width:1200px;
-        margin:0 auto;
-        padding:12px 12px 18px;
+        max-width:none;
+        margin:0;
+        padding:0 0 18px;
         display:block;
+        box-sizing:border-box;
       }
 
       #${ROOT_ID} .btn,
@@ -6849,35 +6856,7 @@ async function loadPositionsInternal() {
     // Overview conserva su HTML original; solo se actualizan sus valores.
     updateOverviewSummary();
 
-    const marketPanel = document.getElementById('marketPanel') || document.getElementById('marketsPanel');
-    if (marketPanel && marketPanel.dataset.leonesBottomBuilt !== '1') {
-      marketPanel.innerHTML = `
-        <section style="background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;">
-          <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <div style="font-size:18px;font-weight:900;">Mercados</div>
-              <div style="opacity:.75;font-size:13px;margin-top:3px;">Símbolos en vivo</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn ghost" data-action="refresh-all">Actualizar</button>
-              <button class="btn ghost" data-action="refresh-symbols">Símbolos</button>
-              <button class="btn ghost" data-action="refresh-quotes">Precios</button>
-            </div>
-          </div>
-
-          <label style="display:grid;gap:6px;margin-bottom:12px;">
-            <span style="font-size:12px;opacity:.75;">Buscar símbolo, mercado o proveedor</span>
-            <input id="brokerMarketSearchBottom" type="text" placeholder="EURUSD, OANDA, Bitcoin..." style="width:100%;padding:10px 12px;border-radius:10px;background:#090909;color:#fff;" />
-          </label>
-
-          <div id="brokerSymbolsScrollBottom">
-            <div id="brokerMarketTabsBottom"></div>
-            <div id="brokerSymbolsGridBottom"></div>
-          </div>
-        </section>
-      `;
-      marketPanel.dataset.leonesBottomBuilt = '1';
-    }
+    // Mercados reutiliza el mismo catálogo de Overview; no crea una segunda copia.
 
     const tradingPanel = document.getElementById('tradingPanel');
     if (tradingPanel && tradingPanel.dataset.leonesBottomBuilt !== '1') {
@@ -7141,7 +7120,7 @@ async function loadPositionsInternal() {
             getSymbols().find(x => String(x.symbol).toUpperCase() === String(symbol).toUpperCase()) ||
             null;
 
-          if (meta) selectSymbol(meta, { openChart: true });
+          if (meta) selectSymbol(meta, { openChart: false });
           return;
         }
 
@@ -8157,26 +8136,21 @@ function showOnlyPanel(id) {
      🔥 MARKET FIX
   ========================= */
   function keepMarketAlive() {
-    const target = document.getElementById("marketPanel");
-    const source = document.getElementById("brokerSymbolsPanel");
-    if (!target || !source) return;
+    const root = document.getElementById("broker-ext2-root");
+    const overview = document.getElementById("dashboardPanel");
+    const market = document.getElementById("marketsPanel");
+    if (!root || !overview || !market) return;
 
-    if (!target.dataset.ready) {
-      const clone = source.cloneNode(true);
-      clone.id = "marketClone";
-      target.innerHTML = "";
-      target.appendChild(clone);
-      target.dataset.ready = "1";
+    if (market.style.display !== "none") {
+      if (root.parentElement !== market) market.replaceChildren(root);
+      return;
     }
 
-    setTimeout(() => {
-      const original = document.getElementById("brokerSymbolsGrid");
-      const copy = document.querySelector("#marketClone #brokerSymbolsGrid");
-      if (original && copy) {
-        const nextMarkup = original.innerHTML;
-        if (copy.innerHTML !== nextMarkup) copy.innerHTML = nextMarkup;
-      }
-    }, 200);
+    if (overview.style.display !== "none" && root.parentElement !== overview) {
+      const overviewCards = overview.querySelector(".cards");
+      if (overviewCards) overview.insertBefore(root, overviewCards);
+      else overview.insertBefore(root, overview.firstElementChild);
+    }
   }
 
   function observeChanges() {
@@ -8237,12 +8211,9 @@ function showOnlyPanel(id) {
     const cols = document.getElementById("brokerColumns");
     if (!cols) return;
 
-    if (window.innerWidth < 768) {
-      cols.style.display = "block";
-    } else {
-      cols.style.display = "grid";
-      cols.style.gridTemplateColumns = "1fr 350px";
-    }
+    cols.style.display = "block";
+    cols.style.width = "100%";
+    cols.style.gridTemplateColumns = "none";
   }
 
   window.addEventListener("resize", responsiveFix);
@@ -8649,15 +8620,11 @@ function createFloatingTradesPanel() {
   ========================= */
   function showPanel(id) {
     showOnlyPanel(id);
+    keepMarketAlive();
 
     const api = ext();
 
-    if (id === "marketPanel") {
-      setTimeout(() => {
-        window.renderSymbolsGrid?.();
-        keepMarketAlive();
-      }, 300);
-    }
+
 
     if (id === "tradingPanel") {
       api.openTradingView?.(undefined, "leones_ext2_tv_chart_container_bottom");
