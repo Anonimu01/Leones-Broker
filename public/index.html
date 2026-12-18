@@ -5571,7 +5571,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
   }
 
   function renderPositions() {
-    const hosts = ['brokerPositionsList', 'brokerPositionsListBottom'];
+    const hosts = ['brokerPositionsListBottom'];
     const list = Array.isArray(state.positions) ? state.positions : [];
 
     const html = !list.length
@@ -7166,18 +7166,6 @@ async function loadPositionsInternal() {
     const walletBox = activosPanel.querySelector('.table-box');
     if (walletBox) walletBox.insertAdjacentElement('afterend', account);
     else activosPanel.appendChild(account);
-
-    const positions = document.createElement('section');
-    positions.id = 'brokerPositionsPanel';
-    positions.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
-    positions.innerHTML = `
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-        <div style="font-size:18px;font-weight:900;">Posiciones</div>
-        <button class="btn ghost" data-action="refresh-positions">Actualizar posiciones</button>
-      </div>
-      <div id="brokerPositionsList" style="display:grid;gap:8px;"></div>
-    `;
-    right.appendChild(positions);
 
     const details = document.createElement('section');
     details.id = 'brokerSymbolDetailsPanel';
