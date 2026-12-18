@@ -1062,12 +1062,18 @@ footer{
     position:relative;
   }
 
-  .hero-inner .forgot-link-placement{
+  .hero-inner .forgot-link-placement,
+  .hero-inner > div.forgot-link-placement[style*="text-align:right"]{
     position:static !important;
+    top:auto !important;
+    right:auto !important;
+    bottom:auto !important;
+    left:auto !important;
     order:3;
+    display:block;
     flex:0 0 100%;
     width:100%;
-    margin-top:8px !important;
+    margin:8px 0 0 !important;
     transform:none !important;
     text-align:left !important;
   }
