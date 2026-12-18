@@ -1370,12 +1370,22 @@ footer{
           <article class="public-carousel-slide">
             <div class="public-slide-copy"><span class="public-slide-kicker">Formación continua</span><h3>Centro Educativo: Desarrolla Tus Habilidades</h3><p>Cursos interactivos, webinars en vivo, noticias de mercado y calendario económico.</p><div class="public-slide-image public-license-image"><img src="/imge.img/Yy7o1e5hqgD_UtiDhBAU0.jpg" alt="Material informativo de Leones Broker" loading="lazy" decoding="async"></div></div>
           </article>
-          <article class="public-carousel-slide">
-            <div class="public-slide-copy"><span class="public-slide-kicker">Estamos para ayudarte</span><h3>Soporte Dedicado: Siempre a Tu Lado</h3><p>Contacta directamente con nuestro equipo de soporte.</p><div class="public-contact-actions"><a class="btn public-contact-btn" href="https://wa.me/19563295478" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a><a class="btn ghost public-contact-btn" href="mailto:contactoleonesbroker@gmail.com">Enviar correo electrónico</a></div><p class="muted">WhatsApp: +1(956)329-5478 · Email: contactoleonesbroker@gmail.com</p></div>
-          </article>
+
         </div>
       </div>
       <div class="public-carousel-dots" id="publicCarouselDots" aria-label="Seleccionar diapositiva"></div>
+    </div>
+  </section>
+
+
+  <section id="public-support-section" class="public-support-section" aria-label="Contacto y soporte">
+    <div class="container">
+      <div class="public-support-card">
+        <div class="public-slide-copy"><span class="public-slide-kicker">Estamos para ayudarte</span><h3>Soporte Dedicado: Siempre a Tu Lado</h3><p>Contacta directamente con nuestro equipo de soporte.</p>
+          <div class="public-contact-actions"><a class="btn public-contact-btn" href="https://wa.me/19563295478" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a><a class="btn ghost public-contact-btn" href="mailto:contactoleonesbroker@gmail.com">Enviar correo electrónico</a></div>
+          <p class="muted">WhatsApp: +1(956)329-5478 · Email: contactoleonesbroker@gmail.com</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -1418,6 +1428,48 @@ footer{
     .public-carousel-dots button[aria-current="true"]{background:var(--gold);transform:scale(1.3)}
     @media(max-width:760px){.public-chart-grid{grid-template-columns:1fr}.public-chart-card iframe{height:270px}.public-carousel-slide{grid-template-columns:1fr;min-height:0;gap:18px}.public-slide-image img{max-height:240px}.public-account-grid{grid-template-columns:1fr}.public-payment-grid{grid-template-columns:1fr}.public-carousel-heading{align-items:flex-start}}
     @media(prefers-reduced-motion:reduce){.public-carousel-track{transition:none}}
+
+    /* Diseño compacto y adaptable solo para el contenido público añadido */
+    .public-market-section .container,.public-carousel-section .container,.public-support-section .container{width:min(100% - 32px,1240px);max-width:1240px;margin:0 auto;padding:18px 0}
+    .public-market-section,.public-carousel-section{padding:12px 0}
+    .public-chart-grid{gap:12px;margin-top:14px}
+    .public-chart-card{padding:10px;border-radius:12px}
+    .public-chart-card iframe{height:250px}
+    .public-open-account-wrap{margin:16px 0 2px}
+    .public-open-account{min-width:min(100%,280px);padding:12px 24px;font-size:15px}
+    .public-carousel-heading{margin-bottom:12px}
+    .public-carousel-heading h3{font-size:clamp(20px,2.2vw,25px)}
+    .public-carousel-slide{min-height:300px;gap:20px;padding:clamp(16px,2.4vw,28px);border-radius:13px}
+    .public-slide-image img{max-height:260px}
+    .public-slide-copy h3{font-size:clamp(19px,2.1vw,25px);line-height:1.2;margin:6px 0 9px}
+    .public-slide-copy p,.public-slide-copy li{font-size:14px;line-height:1.5}
+    .public-account-grid,.public-payment-grid{gap:8px;margin-top:12px}
+    .public-account-grid .card,.public-payment-grid .card{padding:11px}
+    .public-payment-grid .thumb img{height:105px}
+    .public-contact-actions{gap:9px;margin:14px 0}
+    .public-contact-btn{min-height:40px;padding:8px 12px;font-size:13px}
+    .public-support-section{padding:8px 0 22px;background:#0b0b0b}
+    .public-support-card{max-width:920px;margin:0 auto;padding:20px 24px;background:linear-gradient(135deg,#171717,#101010);border:1px solid rgba(207,162,67,.2);border-radius:13px}
+    .public-support-card .public-slide-copy h3{margin-top:5px}
+    .public-support-card .public-contact-actions{margin:12px 0}
+    .public-support-card .muted{font-size:12px}
+    @media(max-width:760px){
+      .public-market-section .container,.public-carousel-section .container,.public-support-section .container{width:calc(100% - 24px);padding:14px 0}
+      .public-chart-card iframe{height:230px}
+      .public-carousel-slide{grid-template-columns:1fr;min-height:0;gap:12px;padding:16px}
+      .public-slide-image img{max-height:210px}
+      .public-account-grid{grid-template-columns:1fr}
+      .public-payment-grid{grid-template-columns:1fr}
+      .public-carousel-heading{align-items:center}
+      .public-support-card{padding:16px}
+      .public-contact-actions{flex-direction:column;align-items:stretch}
+      .public-contact-btn{width:100%}
+    }
+    @media(min-width:761px) and (max-width:1100px){
+      .public-carousel-slide{gap:16px;padding:18px}
+      .public-chart-card iframe{height:230px}
+      .public-account-grid{grid-template-columns:1fr}
+    }
   </style>
   <script>
     (function(){
