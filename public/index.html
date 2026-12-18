@@ -1755,10 +1755,10 @@ footer{
       <p class="muted">Consulta la evolución de cuatro mercados desde la página pública.</p>
       <div class="public-open-account-wrap"><button type="button" class="btn glow public-open-account" id="publicOpenAccountBtn">ABRIR CUENTA</button></div>
       <div class="public-chart-grid">
-        <article class="public-chart-card"><h4>Oro · XAU/USD</h4><iframe title="Gráfico de Oro XAU/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AXAUUSD&interval=1&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
-        <article class="public-chart-card"><h4>Amazon · AMZN</h4><iframe title="Gráfico de Amazon AMZN" src="https://www.tradingview.com/widgetembed/?symbol=NASDAQ%3AAMZN&interval=1&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
-        <article class="public-chart-card"><h4>Euro / Dólar · EUR/USD</h4><iframe title="Gráfico de Euro Dólar EUR/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AEURUSD&interval=1&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
-        <article class="public-chart-card"><h4>Bitcoin · BTC/USD</h4><iframe title="Gráfico de Bitcoin BTC/USD" src="https://www.tradingview.com/widgetembed/?symbol=COINBASE%3ABTCUSD&interval=1&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Oro · XAU/USD</h4><iframe title="Gráfico de Oro XAU/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AXAUUSD&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Amazon · AMZN</h4><iframe title="Gráfico de Amazon AMZN" src="https://www.tradingview.com/widgetembed/?symbol=NASDAQ%3AAMZN&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Euro / Dólar · EUR/USD</h4><iframe title="Gráfico de Euro Dólar EUR/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AEURUSD&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Bitcoin · BTC/USD</h4><iframe title="Gráfico de Bitcoin BTC/USD" src="https://www.tradingview.com/widgetembed/?symbol=COINBASE%3ABTCUSD&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
       </div>
       <p class="public-chart-note">Cotizaciones y gráficos integrados de TradingView. La disponibilidad y el posible retraso de cada mercado dependen de la fuente y de los permisos de datos correspondientes. Esta sección es informativa y no permite abrir operaciones.</p>
     </div>
@@ -8955,16 +8955,17 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-live-charts-mobile-clean">
-/* En móvil: prioridad al gráfico visible, sin títulos ni texto que interrumpan la vista */
+/* Solo en móvil: vista limpia de los cuatro gráficos, en tarjetas 2 x 2 */
 @media(max-width:760px){
   #publicMain #public-market-charts .public-chart-grid{
     display:grid!important;
     grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    gap:8px!important;
+    gap:7px!important;
   }
   #publicMain #public-market-charts .public-chart-card{
-    min-width:0!important;overflow:hidden!important;padding:5px!important;
-    border-radius:10px!important;
+    min-width:0!important;overflow:hidden!important;padding:0!important;
+    border:0!important;border-radius:8px!important;background:transparent!important;
+    box-shadow:none!important;
   }
   #publicMain #public-market-charts .public-chart-card h4,
   #publicMain #public-market-charts .public-chart-note,
@@ -8972,21 +8973,12 @@ window.loadHistoryPanel = loadHistoryPanel;
     display:none!important;
   }
   #publicMain #public-market-charts .public-chart-card iframe{
-    display:block!important;width:100%!important;height:150px!important;
-    min-height:150px!important;border:0!important;border-radius:7px!important;
+    display:block!important;width:100%!important;height:158px!important;
+    min-height:158px!important;border:0!important;border-radius:8px!important;
+    background:#101214!important;
   }
-  #publicMain #public-market-charts .public-open-account-wrap{margin:5px 0 8px!important}
-  #publicMain #public-content-carousel .public-carousel-viewport{overflow:hidden!important}
-  #publicMain #public-content-carousel .public-carousel-slide{
-    box-sizing:border-box!important;width:100%!important;max-width:100%!important;
-    min-width:0!important;overflow:hidden!important;
-  }
-  #publicMain #public-content-carousel .public-slide-copy{
-    min-width:0!important;max-width:100%!important;overflow-wrap:anywhere!important;
-  }
-  #publicMain #public-content-carousel .public-slide-image{min-width:0!important;max-width:100%!important}
-  #publicMain #public-content-carousel .public-slide-image img{
-    max-width:100%!important;object-fit:contain!important;
+  #publicMain #public-market-charts .public-open-account-wrap{
+    margin:5px 0 8px!important;
   }
 }
 </style>
