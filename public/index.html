@@ -7067,20 +7067,6 @@ async function loadPositionsInternal() {
     `;
     left.appendChild(symbols);
 
-    const chart = document.createElement('section');
-    chart.id = 'brokerChartPanel';
-    chart.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
-    chart.innerHTML = `
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-        <div>
-          <div style="font-size:18px;font-weight:900;">Gráfico real</div>
-          <div id="brokerActiveSymbol" style="opacity:.75;font-size:13px;margin-top:3px;">--</div>
-        </div>
-        <button class="btn glow" data-action="open-chart">Abrir gráfico</button>
-      </div>
-      <div id="leones_ext2_tv_chart_container"></div>
-    `;
-    left.appendChild(chart);
 
     const account = document.createElement('section');
     account.id = 'brokerAccountPanel';
@@ -7387,20 +7373,8 @@ async function loadPositionsInternal() {
           renderSymbolDetails(refreshedMeta);
           renderBottomPanels();
           requestRealtimeForSymbol(refreshedMeta);
-          // Reuse the first chart if the backend changed the initial symbol metadata.
-          const chart = document.getElementById('leones_ext2_tv_chart_container');
-          if (chart && chart.dataset.leonesChartSymbol !== String(refreshedMeta.tvSymbol || refreshedMeta.symbol)) {
-            openTradingView(refreshedMeta, 'leones_ext2_tv_chart_container')
-              .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-          }
         }
       }).catch(e => warn('background startup refresh', e));
-
-      // Keep the overview chart visible, but never wait for the third-party chart script.
-      if (firstOverviewMeta) {
-        openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
-          .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
-      }
 
       syncOrderFields();
       return true;
