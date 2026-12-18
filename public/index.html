@@ -9058,7 +9058,7 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-carousel-and-support-full-fit">
-/* Ajuste integral del carrusel y soporte: usar el espacio real de cada recuadro */
+/* Carrusel: contenido completo y adaptable en PC, tablet y móvil */
 #publicMain #public-content-carousel{
   width:calc(100% - 32px)!important;
   max-width:1240px!important;
@@ -9071,37 +9071,50 @@ window.loadHistoryPanel = loadHistoryPanel;
 }
 #publicMain #public-content-carousel .public-carousel-viewport{
   width:100%!important;
-  box-sizing:border-box!important;
   overflow:hidden!important;
+  box-sizing:border-box!important;
+}
+#publicMain #public-content-carousel .public-carousel-track{
+  align-items:stretch!important;
 }
 #publicMain #public-content-carousel .public-carousel-slide{
+  flex:0 0 100%!important;
   width:100%!important;
   min-width:100%!important;
+  min-height:clamp(300px,32vw,420px)!important;
+  height:auto!important;
   box-sizing:border-box!important;
-  grid-template-columns:minmax(0,34%) minmax(0,1fr)!important;
-  align-items:stretch!important;
-  gap:clamp(16px,2.4vw,30px)!important;
-  padding:clamp(18px,2.6vw,34px)!important;
-  min-height:clamp(260px,27vw,360px)!important;
+  grid-template-columns:minmax(220px,.85fr) minmax(0,1.15fr)!important;
+  align-items:center!important;
+  gap:clamp(16px,2.4vw,32px)!important;
+  padding:clamp(20px,3vw,38px)!important;
+}
+#publicMain #public-content-carousel .public-carousel-slide>.public-slide-copy:only-child{
+  grid-column:1/-1!important;
+  width:100%!important;
+  max-width:none!important;
 }
 #publicMain #public-content-carousel .public-slide-image{
   width:100%!important;
   min-width:0!important;
-  min-height:190px!important;
-  align-self:stretch!important;
+  min-height:0!important;
+  align-self:center!important;
 }
-#publicMain #public-content-carousel .public-slide-image img{
+#publicMain #public-content-carousel .public-slide-image>img{
+  display:block!important;
   width:100%!important;
-  height:100%!important;
-  min-height:190px!important;
-  max-height:300px!important;
+  height:auto!important;
+  max-height:clamp(220px,29vw,360px)!important;
   object-fit:contain!important;
   object-position:center!important;
+  border-radius:12px!important;
 }
 #publicMain #public-content-carousel .public-slide-copy{
   width:100%!important;
   min-width:0!important;
+  max-width:none!important;
   align-self:center!important;
+  overflow-wrap:anywhere!important;
 }
 #publicMain #public-content-carousel .public-slide-copy h3{
   font-size:clamp(19px,2.1vw,28px)!important;
@@ -9110,65 +9123,110 @@ window.loadHistoryPanel = loadHistoryPanel;
 #publicMain #public-content-carousel .public-slide-copy p,
 #publicMain #public-content-carousel .public-slide-copy li{
   font-size:clamp(13px,1.15vw,16px)!important;
-  line-height:1.45!important;
+  line-height:1.5!important;
 }
 #publicMain #public-content-carousel .public-slide-copy .public-slide-image{
+  width:100%!important;
   min-height:0!important;
-  margin:12px 0 0!important;
+  margin:16px 0 0!important;
 }
 #publicMain #public-content-carousel .public-slide-copy .public-slide-image img{
+  width:100%!important;
   height:auto!important;
   min-height:0!important;
-  max-height:190px!important;
-  width:100%!important;
+  max-height:clamp(220px,26vw,320px)!important;
   object-fit:contain!important;
 }
-#publicMain #public-support-section .container{
+#publicMain #public-content-carousel .public-account-grid,
+#publicMain #public-content-carousel .public-payment-grid{
   width:100%!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
+  min-width:0!important;
 }
-#publicMain #public-support-section .public-support-card{
+#publicMain #public-content-carousel .public-account-grid .card,
+#publicMain #public-content-carousel .public-payment-grid .card{
+  min-width:0!important;
+  overflow-wrap:anywhere!important;
+}
+#publicMain #public-content-carousel .public-payment-grid .thumb img{
   width:100%!important;
-  max-width:none!important;
-  box-sizing:border-box!important;
-  margin:0!important;
+  height:clamp(100px,12vw,150px)!important;
+  object-fit:contain!important;
 }
-#publicMain #public-support-section .public-slide-copy{
-  width:100%!important;
-  max-width:none!important;
-}
+
+/* Soporte: expandir al ancho exterior solo en PC y tablet.
+   En móvil se conserva el diseño que ya estaba correcto. */
 @media(min-width:761px){
-  #publicMain #public-support-section{width:calc(100% - 32px)!important}
-  #publicMain #public-support-section .container{padding-inline:22px!important}
+  #publicMain #public-support-section{
+    width:calc(100% - 32px)!important;
+    margin-inline:auto!important;
+  }
+  #publicMain #public-support-section .container{
+    width:100%!important;
+    max-width:none!important;
+    padding-inline:0!important;
+    box-sizing:border-box!important;
+  }
+  #publicMain #public-support-section .public-support-card{
+    width:100%!important;
+    max-width:none!important;
+    margin:0!important;
+    box-sizing:border-box!important;
+  }
+  #publicMain #public-support-section .public-support-card>.public-slide-copy{
+    width:100%!important;
+    max-width:none!important;
+  }
 }
+
+/* En móvil, el carrusel apila imagen y texto para que nada quede comprimido. */
 @media(max-width:760px){
-  #publicMain #public-content-carousel{width:calc(100% - 20px)!important}
+  #publicMain #public-content-carousel{
+    width:calc(100% - 20px)!important;
+  }
   #publicMain #public-content-carousel .public-carousel-slide{
-    grid-template-columns:minmax(0,30%) minmax(0,1fr)!important;
+    grid-template-columns:minmax(0,1fr)!important;
     min-height:0!important;
-    gap:10px!important;
-    padding:12px!important;
+    gap:14px!important;
+    padding:16px!important;
   }
   #publicMain #public-content-carousel .public-slide-image{
-    min-height:100px!important;
+    width:100%!important;
+    min-height:0!important;
   }
-  #publicMain #public-content-carousel .public-slide-image img{
-    min-height:100px!important;
-    max-height:180px!important;
+  #publicMain #public-content-carousel .public-slide-image>img{
+    width:100%!important;
+    max-height:230px!important;
   }
   #publicMain #public-content-carousel .public-slide-copy h3{
-    font-size:clamp(14px,4vw,18px)!important;
+    font-size:clamp(16px,4.5vw,20px)!important;
+    line-height:1.25!important;
   }
   #publicMain #public-content-carousel .public-slide-copy p,
   #publicMain #public-content-carousel .public-slide-copy li{
-    font-size:clamp(11px,3vw,13px)!important;
+    font-size:clamp(12px,3.3vw,14px)!important;
+    line-height:1.45!important;
+  }
+  #publicMain #public-content-carousel .public-account-grid{
+    grid-template-columns:1fr!important;
+  }
+  #publicMain #public-content-carousel .public-payment-grid{
+    grid-template-columns:1fr!important;
   }
   #publicMain #public-content-carousel .public-slide-copy .public-slide-image img{
-    min-height:0!important;
-    max-height:150px!important;
+    max-height:190px!important;
   }
-  #publicMain #public-support-section .public-support-card{padding:16px!important}
+}
+
+/* Tablet: conservar dos columnas cuando hay imagen y dar aire a las tarjetas. */
+@media(min-width:761px) and (max-width:1100px){
+  #publicMain #public-content-carousel .public-carousel-slide{
+    grid-template-columns:minmax(180px,.8fr) minmax(0,1.2fr)!important;
+    gap:16px!important;
+    padding:20px!important;
+  }
+  #publicMain #public-content-carousel .public-account-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  }
 }
 </style>
 
