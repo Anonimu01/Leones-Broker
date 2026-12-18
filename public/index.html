@@ -1917,14 +1917,43 @@ footer{
       const dots=document.getElementById('publicCarouselDots');
       if(!track||!dots)return;
       const slides=Array.from(track.children);
+      const total=slides.length;
+      if(!total)return;
+      const firstClone=slides[0].cloneNode(true);
+      firstClone.setAttribute('aria-hidden','true');
+      firstClone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+      track.appendChild(firstClone);
       let active=0,timer=null;
-      function show(index){active=(index+slides.length)%slides.length;track.style.transform='translateX(-'+(active*100)+'%)';Array.from(dots.children).forEach((dot,i)=>dot.setAttribute('aria-current',i===active?'true':'false'));}
+      const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      function updateDots(){Array.from(dots.children).forEach((dot,i)=>dot.setAttribute('aria-current',i===(active===total?0:active)?'true':'false'));}
+      function show(index){active=(index+total)%total;track.style.transform='translateX(-'+(active*100)+'%)';updateDots();}
+      function resetAfterLoop(){
+        if(active!==total)return;
+        track.style.transition='none';
+        active=0;
+        track.style.transform='translateX(0)';
+        updateDots();
+        void track.offsetWidth;
+        track.style.transition='';
+      }
+      function nextForward(){
+        if(active===total-1){
+          active=total;
+          track.style.transform='translateX(-'+(total*100)+'%)';
+          updateDots();
+          if(reducedMotion)resetAfterLoop();
+          else setTimeout(resetAfterLoop,650);
+        }else show(active+1);
+      }
+      track.addEventListener('transitionend',event=>{
+        if(event.target===track&&event.propertyName==='transform')resetAfterLoop();
+      });
       slides.forEach((_,i)=>{const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label','Ir a la diapositiva '+(i+1));dot.addEventListener('click',()=>{show(i);restart();});dots.appendChild(dot);});
-      document.getElementById('publicCarouselPrev')?.addEventListener('click',()=>{show(active-1);restart();});
-      document.getElementById('publicCarouselNext')?.addEventListener('click',()=>{show(active+1);restart();});
-      function restart(){if(timer)clearInterval(timer);timer=setInterval(()=>show(active+1),6000);}
-      // Avance automático continuo, incluso cuando el cursor está sobre el carrusel.
-      // Los controles manuales siguen disponibles y reinician el intervalo.
+      document.getElementById('publicCarouselPrev')?.addEventListener('click',()=>{show(active===total?total-1:active-1);restart();});
+      document.getElementById('publicCarouselNext')?.addEventListener('click',()=>{nextForward();restart();});
+      function restart(){if(timer)clearInterval(timer);timer=setInterval(nextForward,6000);}
+      // El carrusel avanza siempre en el mismo sentido y enlaza la última con la primera.
+      // Las flechas y los puntos siguen disponibles.
       show(0);restart();
     })();
   </script>
