@@ -1098,6 +1098,49 @@ footer{
 }
 </style>
 
+<style id="public-carousel-mobile-compact">
+/* Carrusel público compacto en móvil; no afecta al panel privado */
+@media(max-width:760px){
+  #publicMain .public-carousel-section{padding:5px 0 !important;margin-top:8px !important;margin-bottom:8px !important}
+  #publicMain .public-carousel-section .container{width:calc(100% - 16px) !important;padding:7px 0 !important}
+  #publicMain .public-carousel-heading{margin-bottom:7px !important;gap:6px;align-items:center !important}
+  #publicMain .public-carousel-heading h3{font-size:17px !important;line-height:1.15}
+  #publicMain .public-carousel-controls{gap:4px}
+  #publicMain .public-carousel-controls button{min-width:30px;width:30px;height:30px;padding:2px;font-size:18px !important}
+  #publicMain .public-carousel-viewport{border-radius:9px}
+  #publicMain .public-carousel-slide{
+    grid-template-columns:minmax(0,32%) minmax(0,1fr) !important;
+    align-items:center !important;
+    gap:9px !important;
+    min-height:112px !important;
+    height:auto;
+    padding:9px !important;
+    border-radius:9px !important;
+  }
+  #publicMain .public-slide-image{min-width:0;margin:0}
+  #publicMain .public-slide-image img{
+    display:block;width:100% !important;height:78px !important;max-height:78px !important;
+    object-fit:cover;border-radius:7px
+  }
+  #publicMain .public-slide-copy{min-width:0}
+  #publicMain .public-slide-kicker{font-size:9px;letter-spacing:.07em}
+  #publicMain .public-slide-copy h3{font-size:14px !important;line-height:1.15;margin:3px 0 4px !important}
+  #publicMain .public-slide-copy p,#publicMain .public-slide-copy li{font-size:10px !important;line-height:1.25 !important}
+  #publicMain .public-slide-copy ul{padding-left:13px;margin:3px 0}
+  #publicMain .public-slide-disclaimer{font-size:9px !important;line-height:1.2}
+  #publicMain .public-account-grid,#publicMain .public-payment-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:5px !important;margin-top:6px !important}
+  #publicMain .public-account-grid .card,#publicMain .public-payment-grid .card{padding:6px !important;min-width:0}
+  #publicMain .public-account-grid h4,#publicMain .public-payment-grid h4{font-size:10px !important}
+  #publicMain .public-account-grid p,#publicMain .public-payment-grid p{font-size:9px !important;line-height:1.2}
+  #publicMain .public-payment-grid .thumb img{height:48px !important}
+  #publicMain .public-license-image{margin-top:6px}
+  #publicMain .public-license-image img{max-height:90px;max-width:100%}
+  #publicMain .public-contact-actions{gap:5px;margin:6px 0}
+  #publicMain .public-contact-btn{min-height:30px;padding:5px 7px;font-size:10px}
+  #publicMain .public-carousel-section .public-slide-copy > *{max-width:100%;overflow-wrap:anywhere}
+}
+</style>
+
 <style id="public-app-shell-refinement">
 /* Presentación tipo aplicación: únicamente la página pública */
 #publicMain{
