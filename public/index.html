@@ -125,6 +125,19 @@ main{
   overflow:hidden;
 }
 
+.hero-strip .bg .hero-background-video{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:center;
+  display:block;
+  pointer-events:none;
+}
+
+.hero-strip .hero-visual[hidden]{display:none !important;}
+
 .hero-strip .bg img{
   position:absolute;
   inset:0;
@@ -1501,7 +1514,7 @@ footer{
 
   <!-- HERO -->
   <section class="hero-strip" aria-label="Hero">
-    <div class="bg"><img alt="Hero banner" onerror="this.style.display='none'"></div>
+    <div class="bg"><video class="hero-background-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true"><source src="/imge.img/leones-broker-hero.mp4" type="video/mp4"></video></div>
 
     <div class="hero-content container">
       <div class="hero-inner">
@@ -1567,9 +1580,7 @@ footer{
         
 
 
-        <div class="hero-visual" aria-hidden="true">
-          <img src="/imge.img/cc80JmF0w-yls-Phj6T3e.jpg" alt="Visual" onerror="this.style.display='none'">
-        </div>
+        <div class="hero-visual" aria-hidden="true" hidden></div>
       </div>
     </div>
   </section>
