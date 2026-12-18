@@ -5455,7 +5455,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
     const market = normalizeMarketName(item.market);
 
     return `
-      <button class="broker-symbol-card" data-symbol="${escapeHtml(item.symbol)}" data-tv-symbol="${escapeHtml(item.tvSymbol)}">
+      <button class="broker-symbol-card" data-symbol="${escapeHtml(item.symbol)}" data-tv-symbol="${escapeHtml(item.tvSymbol)}" data-label="${escapeHtml(item.label)}" data-market="${escapeHtml(item.market)}">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
           <div style="display:flex;gap:10px;align-items:flex-start;min-width:0;">
             <div class="symbol-icon">${escapeHtml(icon)}</div>
@@ -5764,6 +5764,44 @@ function initChart(widget) {
     console.warn("initChart error:", e);
   }
 }
+function resolveTradingViewChartSymbol(meta = {}) {
+  const market = meta.market || '';
+  const cleanBase = value => String(value || '')
+    .trim()
+    .toUpperCase()
+    .split(':')
+    .pop()
+    .replace(/[\\/\\s-]/g, '');
+
+  const catalogueSymbol = cleanBase(meta.symbol);
+  const suppliedTvSymbol = String(meta.tvSymbol || meta.tradingView || meta.tv || '').trim().toUpperCase();
+  const suppliedBase = cleanBase(suppliedTvSymbol);
+
+  // Prefer a known TradingView mapping for the canonical instrument code.
+  if (catalogueSymbol && TV_HINTS[catalogueSymbol]) return TV_HINTS[catalogueSymbol];
+  if (suppliedBase && TV_HINTS[suppliedBase]) return TV_HINTS[suppliedBase];
+
+  // Accept recognized TradingView exchange prefixes as supplied by the catalogue.
+  const knownTradingViewExchanges = new Set([
+    'OANDA','BINANCE','NASDAQ','NYSE','AMEX','ARCA','BATS','CBOE',
+    'CME','CBOT','COMEX','NYMEX','ICEUS','TVC','FX','FX_IDC',
+    'FOREXCOM','CAPITALCOM','PEPPERSTONE','EIGHTCAP','BLACKBULL',
+    'BITSTAMP','COINBASE','KRAKEN','BYBIT','OKX','KUCOIN','GEMINI',
+    'BITFINEX','TSX','LSE','JPX','HKEX','ASX','BIST','SIX'
+  ]);
+  const suppliedExchange = suppliedTvSymbol.includes(':')
+    ? suppliedTvSymbol.split(':')[0]
+    : '';
+  if (suppliedExchange && knownTradingViewExchanges.has(suppliedExchange)) {
+    return suppliedTvSymbol;
+  }
+
+  // If the source uses a non-TradingView provider/ticker, remap its base code
+  // to the TradingView exchange appropriate for the asset class.
+  const fallbackBase = catalogueSymbol || suppliedBase;
+  return fallbackBase ? resolveTvSymbol(fallbackBase, market) : '';
+}
+
 async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_container') {
   const requested = String(meta?.symbol || meta?.tvSymbol || '').trim().toUpperCase();
   const matched = requested
@@ -5772,14 +5810,11 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
         String(item.tvSymbol || '').toUpperCase() === requested
       )
     : null;
-  const resolved = meta?.tvSymbol ? meta : (matched || meta || getActiveSymbolMeta());
+  const resolved = meta || matched || getActiveSymbolMeta();
   if (!resolved) throw new Error('No hay símbolos reales para graficar');
 
-  const rawSymbol = String(resolved.tvSymbol || resolved.symbol || '').trim();
-  const symbol = rawSymbol.includes(':')
-    ? rawSymbol
-    : resolveTvSymbol(rawSymbol, resolved.market);
-  if (!symbol) throw new Error('El símbolo no es válido');
+  const symbol = resolveTradingViewChartSymbol(resolved);
+  if (!symbol) throw new Error('No se encontró una equivalencia de TradingView para este símbolo');
 
   const brokerRoot = document.getElementById(ROOT_ID);
   const container = brokerRoot?.querySelector(`#${containerId}`) || document.getElementById(containerId);
@@ -7430,6 +7465,7 @@ async function loadPositionsInternal() {
       refreshBrokerUI: requestBackendRefresh,
       openTradingView,
       selectSymbol,
+      getSymbolMeta: symbol => symbolMap().get(String(symbol || '').toUpperCase()) || null,
       loadMarketsAndQuotes,
       loadRealMarkets,
       loadRealQuotes,
@@ -8618,16 +8654,18 @@ function createFloatingTradesPanel() {
   /* =========================
      🔥 CAMBIO PANEL
   ========================= */
-  function showPanel(id) {
+  function showPanel(id, options = {}) {
     showOnlyPanel(id);
     keepMarketAlive();
 
     const api = ext();
 
-
-
     if (id === "tradingPanel") {
-      api.openTradingView?.(undefined, "leones_ext2_tv_chart_container_bottom");
+      const selectedMeta = options.symbolMeta || api.activeMeta || undefined;
+      const chartLoad = api.openTradingView?.(selectedMeta, "leones_ext2_tv_chart_container_bottom");
+      if (chartLoad && typeof chartLoad.catch === "function") {
+        chartLoad.catch(error => console.warn("[LEONES] No se pudo abrir el gráfico del símbolo seleccionado:", error));
+      }
 
       setTimeout(() => {
         fixTrading();
@@ -8651,8 +8689,33 @@ function createFloatingTradesPanel() {
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-symbol]");
     if (!el) return;
+
     if (el.classList.contains("broker-symbol-card")) {
-      showPanel("tradingPanel");
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation?.();
+
+      const api = ext();
+      const symbol = String(el.dataset.symbol || "").trim().toUpperCase();
+      const meta = api.getSymbolMeta?.(symbol) || {
+        symbol,
+        tvSymbol: el.dataset.tvSymbol || symbol,
+        label: el.dataset.label || symbol,
+        market: el.dataset.market || ""
+      };
+      if (!symbol || !meta) return;
+
+      window.selectedSymbol = symbol;
+      window.selectedSimbol = symbol;
+      window.TR = window.TR || {};
+      window.TR.activeSymbol = symbol;
+
+      api.activeSymbol = symbol;
+      api.selectedSymbol = symbol;
+      api.selectSymbol?.(meta, { openChart: false });
+
+      // The selected metadata is committed before Trading opens its chart.
+      showPanel("tradingPanel", { symbolMeta: meta });
       return;
     }
 
