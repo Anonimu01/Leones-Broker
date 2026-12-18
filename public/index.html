@@ -1416,6 +1416,193 @@ footer{
 }
 </style>
 
+
+<style id="public-markets-carousel-responsive">
+/* Zona pública situada debajo de «Plataformas de Trading Intuitivas y Potentes» */
+#publicMain #public-market-charts{
+  padding:clamp(12px,2vw,22px) 0 !important;
+  background:#090a0c !important;
+}
+#publicMain #public-market-charts > .container,
+#publicMain #public-content-carousel > .container{
+  width:min(100% - 32px,1180px) !important;
+  max-width:1180px !important;
+  margin-inline:auto !important;
+}
+#publicMain #public-market-charts h3,
+#publicMain #public-content-carousel .public-carousel-heading h3{
+  margin:0 0 7px !important;
+  font-size:clamp(16px,1.8vw,21px) !important;
+  line-height:1.2 !important;
+}
+#publicMain #public-market-charts > .container > p.muted{
+  margin:0 0 10px !important;
+  font-size:clamp(10px,1.1vw,12px) !important;
+}
+#publicMain #public-market-charts .public-chart-grid{
+  display:grid !important;
+  grid-template-columns:repeat(4,minmax(0,1fr)) !important;
+  gap:clamp(7px,1vw,12px) !important;
+  align-items:stretch !important;
+}
+#publicMain #public-market-charts .public-chart-card{
+  min-width:0 !important;
+  overflow:hidden !important;
+  padding:7px !important;
+  border:1px solid rgba(255,255,255,.12) !important;
+  border-radius:12px !important;
+  background:#141619 !important;
+}
+#publicMain #public-market-charts .public-chart-card h4{
+  margin:0 0 5px !important;
+  font-size:clamp(10px,1vw,12px) !important;
+  line-height:1.2 !important;
+}
+#publicMain #public-market-charts .public-chart-card iframe{
+  display:block !important;
+  width:100% !important;
+  height:clamp(150px,17vw,205px) !important;
+  min-height:0 !important;
+  border:0 !important;
+  border-radius:7px !important;
+}
+#publicMain #public-market-charts .public-chart-note{
+  margin:7px 0 !important;
+  font-size:9px !important;
+  line-height:1.3 !important;
+}
+#publicMain #public-market-charts .public-open-account-wrap{
+  display:flex !important;
+  justify-content:center !important;
+  margin:9px auto 3px !important;
+}
+#publicMain #public-market-charts .public-open-account{
+  min-height:34px !important;
+  padding:7px 22px !important;
+  font-size:11px !important;
+  border-radius:9px !important;
+}
+#publicMain #public-content-carousel{
+  width:min(100% - 32px,1180px) !important;
+  margin:8px auto 14px !important;
+  padding:0 !important;
+  border:0 !important;
+  background:transparent !important;
+}
+#publicMain #public-content-carousel .public-carousel-heading{
+  display:flex !important;
+  align-items:center !important;
+  justify-content:space-between !important;
+  gap:8px !important;
+  margin:0 0 7px !important;
+}
+#publicMain #public-content-carousel .public-carousel-viewport{
+  overflow:hidden !important;
+  border:1px solid rgba(255,255,255,.16) !important;
+  border-radius:15px !important;
+  background:#101214 !important;
+}
+#publicMain #public-content-carousel .public-carousel-slide{
+  box-sizing:border-box !important;
+  display:grid !important;
+  grid-template-columns:minmax(74px,17%) minmax(0,1fr) !important;
+  align-items:center !important;
+  gap:clamp(9px,1.6vw,18px) !important;
+  min-height:clamp(112px,13vw,150px) !important;
+  padding:clamp(10px,1.5vw,16px) !important;
+}
+#publicMain #public-content-carousel .public-slide-image{
+  display:flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  min-width:0 !important;
+}
+#publicMain #public-content-carousel .public-slide-image img{
+  width:100% !important;
+  height:clamp(58px,7vw,86px) !important;
+  object-fit:contain !important;
+}
+#publicMain #public-content-carousel .public-slide-copy{min-width:0 !important}
+#publicMain #public-content-carousel .public-slide-kicker{
+  font-size:clamp(9px,.9vw,11px) !important;
+  line-height:1.2 !important;
+}
+#publicMain #public-content-carousel .public-slide-copy h3{
+  margin:4px 0 !important;
+  font-size:clamp(13px,1.5vw,18px) !important;
+  line-height:1.2 !important;
+}
+#publicMain #public-content-carousel .public-slide-copy p,
+#publicMain #public-content-carousel .public-slide-copy li{
+  font-size:clamp(10px,1vw,12px) !important;
+  line-height:1.3 !important;
+}
+#publicMain #public-content-carousel .public-account-grid,
+#publicMain #public-content-carousel .public-payment-grid{
+  display:grid !important;
+  grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+  gap:6px !important;
+  margin-top:6px !important;
+}
+#publicMain #public-content-carousel .public-account-grid .card,
+#publicMain #public-content-carousel .public-payment-grid .card{
+  min-width:0 !important;
+  padding:6px !important;
+}
+#publicMain #public-content-carousel .public-account-grid h4,
+#publicMain #public-content-carousel .public-payment-grid h4{font-size:10px !important}
+#publicMain #public-content-carousel .public-account-grid p,
+#publicMain #public-content-carousel .public-payment-grid p{font-size:9px !important;line-height:1.2 !important}
+#publicMain #public-content-carousel .public-payment-grid .thumb img{height:38px !important;object-fit:contain !important}
+#publicMain #public-content-carousel .public-carousel-controls button{
+  width:27px !important;min-width:27px !important;height:27px !important;padding:2px !important;
+}
+@media(max-width:760px){
+  #publicMain #public-market-charts > .container,
+  #publicMain #public-content-carousel,
+  #publicMain #public-content-carousel > .container{
+    width:calc(100% - 20px) !important;
+  }
+  #publicMain #public-market-charts{padding:10px 0 !important}
+  #publicMain #public-market-charts .public-chart-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+    gap:7px !important;
+  }
+  #publicMain #public-market-charts .public-chart-card{padding:5px !important;border-radius:10px !important}
+  #publicMain #public-market-charts .public-chart-card h4{font-size:10px !important}
+  #publicMain #public-market-charts .public-chart-card iframe{height:clamp(118px,34vw,155px) !important}
+  #publicMain #public-market-charts .public-chart-note{font-size:8px !important}
+  #publicMain #public-market-charts .public-open-account{min-height:31px !important;padding:6px 18px !important;font-size:10px !important}
+  #publicMain #public-content-carousel{margin:7px auto 11px !important}
+  #publicMain #public-content-carousel .public-carousel-slide{
+    grid-template-columns:minmax(54px,21%) minmax(0,1fr) !important;
+    min-height:102px !important;
+    gap:8px !important;
+    padding:8px !important;
+  }
+  #publicMain #public-content-carousel .public-slide-image img{height:55px !important}
+  #publicMain #public-content-carousel .public-slide-kicker{font-size:8px !important}
+  #publicMain #public-content-carousel .public-slide-copy h3{font-size:12px !important;margin:3px 0 !important}
+  #publicMain #public-content-carousel .public-slide-copy p,
+  #publicMain #public-content-carousel .public-slide-copy li{font-size:9px !important;line-height:1.2 !important}
+  #publicMain #public-content-carousel .public-account-grid,
+  #publicMain #public-content-carousel .public-payment-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:4px !important;
+  }
+  #publicMain #public-content-carousel .public-account-grid .card,
+  #publicMain #public-content-carousel .public-payment-grid .card{padding:4px !important}
+  #publicMain #public-content-carousel .public-account-grid h4,
+  #publicMain #public-content-carousel .public-payment-grid h4{font-size:9px !important}
+  #publicMain #public-content-carousel .public-account-grid p,
+  #publicMain #public-content-carousel .public-payment-grid p{font-size:8px !important}
+  #publicMain #public-content-carousel .public-payment-grid .thumb img{height:30px !important}
+}
+@media(min-width:761px) and (max-width:1050px){
+  #publicMain #public-market-charts .public-chart-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  #publicMain #public-market-charts .public-chart-card iframe{height:175px !important}
+}
+</style>
+
 </head>
 
 
