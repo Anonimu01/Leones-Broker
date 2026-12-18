@@ -7034,10 +7034,9 @@ async function loadPositionsInternal() {
 
     const columns = document.createElement('div');
     columns.id = 'brokerColumns';
-    columns.style.cssText = 'display:block;width:100%;';
 
     const left = document.createElement('div');
-    left.style.cssText = 'display:grid;gap:12px;width:100%;';
+    left.style.cssText = 'display:grid;gap:12px;';
 
     const symbols = document.createElement('section');
     symbols.id = 'brokerSymbolsPanel';
@@ -7067,10 +7066,78 @@ async function loadPositionsInternal() {
     `;
     left.appendChild(symbols);
 
+    const chart = document.createElement('section');
+    chart.id = 'brokerChartPanel';
+    chart.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
+    chart.innerHTML = `
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <div style="font-size:18px;font-weight:900;">Gráfico real</div>
+          <div id="brokerActiveSymbol" style="opacity:.75;font-size:13px;margin-top:3px;">--</div>
+        </div>
+        <button class="btn glow" data-action="open-chart">Abrir gráfico</button>
+      </div>
+      <div id="leones_ext2_tv_chart_container"></div>
+    `;
     left.appendChild(chart);
 
+    const right = document.createElement('div');
     right.style.cssText = 'display:grid;gap:12px;';
 
+    const ticket = document.createElement('section');
+    ticket.id = 'brokerTicketPanel';
+    ticket.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
+    ticket.innerHTML = `
+      <div style="font-size:18px;font-weight:900;margin-bottom:10px;">Ticket de orden</div>
+      <div style="display:grid;gap:10px;">
+        <div style="margin-bottom:8px">
+          <label class="muted-small">Tipo</label>
+          <select id="order-type" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
+            <option>Market</option>
+            <option>Limit</option>
+            <option>Stop Loss</option>
+            <option>Take Profit</option>
+            <option>Stop Limit</option>
+          </select>
+        </div>
+
+        <div id="priceBox" style="display:none;">
+          <label style="display:grid;gap:6px;">
+            <span style="font-size:12px;opacity:.75;">Precio</span>
+            <input id="order-price" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
+          </label>
+        </div>
+
+        <label style="display:grid;gap:6px;">
+          <span style="font-size:12px;opacity:.75;">Monto / tamaño</span>
+          <input id="brokerOrderSize" type="number" min="0" step="0.01" placeholder="100" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
+        </label>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
+            <div style="font-size:12px;opacity:.75;">Apalancamiento</div>
+            <div id="brokerLeverageValue" style="font-weight:800;">--</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
+            <div style="font-size:12px;opacity:.75;">Margen requerido</div>
+            <div id="brokerMarginValue" style="font-weight:800;">--</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
+            <div style="font-size:12px;opacity:.75;">Capacidad operativa</div>
+            <div id="brokerOperatingPowerValue" style="font-weight:800;">--</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
+            <div style="font-size:12px;opacity:.75;">Margen libre</div>
+            <div id="brokerFreeMarginValue" style="font-weight:800;">--</div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;">
+          <button data-action="buy" class="btn glow" style="flex:1;">COMPRAR</button>
+          <button data-action="sell" class="btn ghost" style="flex:1;">VENDER</button>
+        </div>
+      </div>
+    `;
     right.appendChild(ticket);
 
     const account = document.createElement('section');
@@ -7100,9 +7167,17 @@ async function loadPositionsInternal() {
     if (walletBox) walletBox.insertAdjacentElement('afterend', account);
     else activosPanel.appendChild(account);
 
+    const details = document.createElement('section');
+    details.id = 'brokerSymbolDetailsPanel';
+    details.style.cssText = 'background:#0b0b0b;border:1px solid rgba(255,255,255,.06);border-radius:16px;padding:14px;color:#fff;';
+    details.innerHTML = `
+      <div style="font-size:18px;font-weight:900;margin-bottom:10px;">Símbolo seleccionado</div>
+      <div id="brokerSymbolDetails" style="display:grid;gap:8px;">--</div>
+    `;
     right.appendChild(details);
 
     columns.appendChild(left);
+    columns.appendChild(right);
     root.appendChild(columns);
   }
 
@@ -7380,8 +7455,20 @@ async function loadPositionsInternal() {
           renderSymbolDetails(refreshedMeta);
           renderBottomPanels();
           requestRealtimeForSymbol(refreshedMeta);
+          // Reuse the first chart if the backend changed the initial symbol metadata.
+          const chart = document.getElementById('leones_ext2_tv_chart_container');
+          if (chart && chart.dataset.leonesChartSymbol !== String(refreshedMeta.tvSymbol || refreshedMeta.symbol)) {
+            openTradingView(refreshedMeta, 'leones_ext2_tv_chart_container')
+              .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+          }
         }
       }).catch(e => warn('background startup refresh', e));
+
+      // Keep the overview chart visible, but never wait for the third-party chart script.
+      if (firstOverviewMeta) {
+        openTradingView(firstOverviewMeta, 'leones_ext2_tv_chart_container')
+          .catch(e => setMessage(e?.message || 'No se pudo cargar el gráfico', 'error'));
+      }
 
       syncOrderFields();
       return true;
