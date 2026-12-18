@@ -4830,8 +4830,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       #${ROOT_ID} .broker-bottom-chart-stage{
         position:relative;
         width:100%;
-        height:clamp(720px, 92vh, 1180px);
-        min-height:720px;
+        height:clamp(680px, 82vh, 980px);
+        min-height:680px;
         overflow:hidden;
         border-radius:14px;
         background:#050505;
@@ -4861,23 +4861,21 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         padding:12px;
         border:1px solid rgba(226,184,88,.34);
         border-radius:16px;
-        background:rgba(8,10,13,.72);
-        box-shadow:0 14px 36px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.06);
-        backdrop-filter:blur(12px) saturate(135%);
-        -webkit-backdrop-filter:blur(12px) saturate(135%);
+        background:rgba(8,10,13,.88);
+        box-shadow:0 14px 30px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.06);
         pointer-events:auto;
       }
       #${ROOT_ID} .broker-bottom-operating-card{
-        margin-top:40px;
-        padding:14px;
+        margin-top:30px;
+        padding:16px;
         border-radius:12px;
         background:rgba(255,255,255,.04);
         border:1px solid rgba(255,255,255,.09);
         color:#fff;
       }
       #${ROOT_ID} .broker-bottom-selected-symbol-card{
-        margin-top:22px;
-        padding:12px;
+        margin-top:26px;
+        padding:16px;
         border-radius:12px;
         background:rgba(255,255,255,.04);
         border:1px solid rgba(255,255,255,.07);
@@ -4928,8 +4926,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       }
       @media (max-width:700px){
         #${ROOT_ID} .broker-bottom-chart-stage{
-          height:clamp(660px, 88vh, 920px);
-          min-height:660px;
+          height:clamp(600px, 76vh, 780px);
+          min-height:600px;
         }
         #${ROOT_ID} .broker-bottom-ticket-overlay{
           left:8px;
@@ -4939,9 +4937,7 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         #${ROOT_ID} .broker-bottom-ticket{
           width:100%;
           padding:10px;
-          background:rgba(8,10,13,.78);
-          backdrop-filter:blur(10px) saturate(130%);
-          -webkit-backdrop-filter:blur(10px) saturate(130%);
+          background:rgba(8,10,13,.90);
         }
         #${ROOT_ID} .broker-bottom-operating-metrics{
           grid-template-columns:repeat(2,minmax(0,1fr));
