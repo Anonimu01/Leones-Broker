@@ -1327,65 +1327,119 @@ footer{
         </div>
       </div>
 
-      <div style="margin-top:18px" class="img-slot">
-        <img src="/imge.img/suBwzhDGDXvJSbuANOGH_ (1).jpg" alt="Manuales y Tutoriales" onerror="this.style.display='none'" loading="lazy" decoding="async">
-      </div>
-      <p style="margin-top:12px;color:var(--muted)">Manuales y Tutoriales — Guías completas para dominar cada función de la plataforma.</p>
     </div>
   </section>
 
-  <!-- CUENTAS Y PAGOS (mantengo) -->
-  <section style="padding:36px 0">
+  <!-- GRÁFICOS PÚBLICOS: solo informativos; sin funciones de operación -->
+  <section id="public-market-charts" class="public-market-section">
     <div class="container">
-      <h3>Elige la Cuenta Perfecta para Ti</h3>
-      <p style="color:var(--muted);margin-top:8px">Ofrecemos diferentes tipos de cuentas para adaptarse a tus necesidades y estilo de trading.</p>
-
-      <div class="grid-3" style="margin-top:14px">
-        <div class="card"><h4>Cuenta Estándar</h4><p class="muted">Ideal para principiantes y traders con experiencia moderada.</p></div>
-        <div class="card"><h4>Cuenta ECN</h4><p class="muted">Para operaciones directas al mercado con spreads muy bajos.</p></div>
-        <div class="card"><h4>Cuenta VIP</h4><p class="muted">Beneficios exclusivos y condiciones premium para grandes volúmenes.</p></div>
+      <h3>Mercados en Tiempo Real</h3>
+      <p class="muted">Consulta la evolución de cuatro mercados desde la página pública.</p>
+      <div class="public-chart-grid">
+        <article class="public-chart-card"><h4>Oro · XAU/USD</h4><iframe title="Gráfico de Oro XAU/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AXAUUSD&interval=60&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Amazon · AMZN</h4><iframe title="Gráfico de Amazon AMZN" src="https://www.tradingview.com/widgetembed/?symbol=NASDAQ%3AAMZN&interval=60&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Euro / Dólar · EUR/USD</h4><iframe title="Gráfico de Euro Dólar EUR/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AEURUSD&interval=60&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
+        <article class="public-chart-card"><h4>Bitcoin · BTC/USD</h4><iframe title="Gráfico de Bitcoin BTC/USD" src="https://www.tradingview.com/widgetembed/?symbol=COINBASE%3ABTCUSD&interval=60&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=1&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
       </div>
-
-      <h3 style="margin-top:22px">Deposita y Retira con Facilidad y Seguridad</h3>
-      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:14px">
-        <div style="flex:1;min-width:300px" class="card">
-          <div class="thumb"><img src="/imge.img/LA1QmiMDzMWegyH1Lxc1J.jpg" alt="Tarjetas" onerror="this.style.display='none'" loading="lazy" decoding="async"></div>
-          <h4>Tarjetas de Crédito/Débito</h4><p class="muted">Rápido y seguro, las opciones más populares.</p>
-        </div>
-
-        <div style="flex:1;min-width:300px" class="card">
-          <div class="thumb"><img src="/imge.img/x5n0qkWTef4rcYY3qNxyu.jpg" alt="Transferencias" onerror="this.style.display='none'" loading="lazy" decoding="async"></div>
-          <h4>Transferencias Bancarias / Criptomonedas / e-Wallets</h4>
-          <p class="muted">Directo desde tu banco, criptomonedas, y monederos electrónicos.</p>
-        </div>
-      </div>
+      <p class="public-chart-note">Cotizaciones y gráficos integrados de TradingView. La disponibilidad y el posible retraso de cada mercado dependen de la fuente y de los permisos de datos correspondientes. Esta sección es informativa y no permite abrir operaciones.</p>
+      <div class="public-open-account-wrap"><button type="button" class="btn glow public-open-account" id="publicOpenAccountBtn">ABRIR CUENTA</button></div>
     </div>
   </section>
 
-  <!-- REGULACIÓN, EDUCACIÓN, SOPORTE -->
-  <section style="padding:36px 0;background:#0d0d0d">
+  <!-- CARRUSEL PÚBLICO: reúne el contenido que antes aparecía en secciones separadas -->
+  <section id="public-content-carousel" class="public-carousel-section" aria-label="Información de Leones Broker">
     <div class="container">
-      <h3>Regulación y Seguridad: Nuestra Prioridad</h3>
-      <p class="muted">Operamos bajo estrictas regulaciones para garantizar un entorno de trading seguro y transparente.</p>
-
-      <ul style="color:var(--muted);margin-top:12px">
-        <li>Número de licencia claramente visible.</li>
-        <li>País de regulación y autoridad supervisora.</li>
-        <li>Términos y Condiciones, Política de Privacidad, Política de Riesgos y Política de Cookies.</li>
-      </ul>
-
-      <h3 style="margin-top:18px">Centro Educativo: Desarrolla Tus Habilidades</h3>
-      <p class="muted">Cursos interactivos, webinars en vivo, noticias de mercado y calendario económico.</p>
-
-      <h3 style="margin-top:18px">Soporte Dedicado: Siempre a Tu Lado</h3>
-      <p class="muted">Chat en Vivo · WhatsApp <strong>+1(956)329-5478</strong> · Email <strong>contactoleonesbroker@gmail.com</strong></p>
-
-      <div style="margin-top:18px">
-        <img src="/imge.img/Yy7o1e5hqgD_UtiDhBAU0.jpg" alt="licence" style="width:100%;max-width:480px;border-radius:12px" onerror="this.style.display='none'" loading="lazy" decoding="async">
+      <div class="public-carousel-heading"><h3>Descubre Leones Broker</h3><div class="public-carousel-controls"><button type="button" class="btn ghost" id="publicCarouselPrev" aria-label="Diapositiva anterior">‹</button><button type="button" class="btn ghost" id="publicCarouselNext" aria-label="Diapositiva siguiente">›</button></div></div>
+      <div class="public-carousel-viewport">
+        <div class="public-carousel-track" id="publicCarouselTrack">
+          <article class="public-carousel-slide">
+            <div class="public-slide-image"><img src="/imge.img/suBwzhDGDXvJSbuANOGH_ (1).jpg" alt="Manuales y Tutoriales" loading="lazy" decoding="async"></div>
+            <div class="public-slide-copy"><span class="public-slide-kicker">Aprende a tu ritmo</span><h3>Manuales y Tutoriales</h3><p>Guías completas para dominar cada función de la plataforma.</p></div>
+          </article>
+          <article class="public-carousel-slide">
+            <div class="public-slide-copy"><span class="public-slide-kicker">Tu estilo de trading</span><h3>Elige la Cuenta Perfecta para Ti</h3><p>Ofrecemos diferentes tipos de cuentas para adaptarse a tus necesidades y estilo de trading.</p>
+              <div class="public-account-grid"><div class="card"><h4>Cuenta Estándar</h4><p class="muted">Ideal para principiantes y traders con experiencia moderada.</p></div><div class="card"><h4>Cuenta ECN</h4><p class="muted">Para operaciones directas al mercado con spreads muy bajos.</p></div><div class="card"><h4>Cuenta VIP</h4><p class="muted">Beneficios exclusivos y condiciones premium para grandes volúmenes.</p></div></div>
+            </div>
+          </article>
+          <article class="public-carousel-slide">
+            <div class="public-slide-copy"><span class="public-slide-kicker">Movimientos sencillos</span><h3>Deposita y Retira con Facilidad y Seguridad</h3><div class="public-payment-grid"><div class="card"><div class="thumb"><img src="/imge.img/LA1QmiMDzMWegyH1Lxc1J.jpg" alt="Tarjetas de crédito y débito" loading="lazy" decoding="async"></div><h4>Tarjetas de Crédito/Débito</h4><p class="muted">Rápido y seguro, las opciones más populares.</p></div><div class="card"><div class="thumb"><img src="/imge.img/x5n0qkWTef4rcYY3qNxyu.jpg" alt="Transferencias bancarias, criptomonedas y monederos" loading="lazy" decoding="async"></div><h4>Transferencias Bancarias / Criptomonedas / e-Wallets</h4><p class="muted">Directo desde tu banco, criptomonedas y monederos electrónicos como PayPal, Skrill y Neteller.</p></div></div></div>
+          </article>
+          <article class="public-carousel-slide">
+            <div class="public-slide-copy"><span class="public-slide-kicker">Confianza y transparencia</span><h3>Regulación y Seguridad: Nuestra Prioridad</h3><p>Operamos bajo estrictas regulaciones para garantizar un entorno de trading seguro y transparente.</p><ul><li>Número de licencia claramente visible.</li><li>País de regulación y autoridad supervisora.</li><li>Términos y Condiciones, Política de Privacidad, Política de Riesgos y Política de Cookies.</li></ul><p class="public-slide-disclaimer">Consulta siempre la documentación legal vigente de la entidad con la que contratas.</p></div>
+          </article>
+          <article class="public-carousel-slide">
+            <div class="public-slide-copy"><span class="public-slide-kicker">Formación continua</span><h3>Centro Educativo: Desarrolla Tus Habilidades</h3><p>Cursos interactivos, webinars en vivo, noticias de mercado y calendario económico.</p><div class="public-slide-image public-license-image"><img src="/imge.img/Yy7o1e5hqgD_UtiDhBAU0.jpg" alt="Material informativo de Leones Broker" loading="lazy" decoding="async"></div></div>
+          </article>
+          <article class="public-carousel-slide">
+            <div class="public-slide-copy"><span class="public-slide-kicker">Estamos para ayudarte</span><h3>Soporte Dedicado: Siempre a Tu Lado</h3><p>Contacta directamente con nuestro equipo de soporte.</p><div class="public-contact-actions"><a class="btn public-contact-btn" href="https://wa.me/19563295478" target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a><a class="btn ghost public-contact-btn" href="mailto:contactoleonesbroker@gmail.com">Enviar correo electrónico</a></div><p class="muted">WhatsApp: +1(956)329-5478 · Email: contactoleonesbroker@gmail.com</p></div>
+          </article>
+        </div>
       </div>
+      <div class="public-carousel-dots" id="publicCarouselDots" aria-label="Seleccionar diapositiva"></div>
     </div>
   </section>
 
+  <style>
+    .public-market-section,.public-carousel-section{padding:34px 0;background:#0b0b0b}
+    .public-market-section{border-top:1px solid rgba(207,162,67,.18)}
+    .public-market-section .muted,.public-chart-note{color:var(--muted)}
+    .public-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
+    .public-chart-card{min-width:0;background:#141414;border:1px solid rgba(207,162,67,.22);border-radius:14px;padding:12px;overflow:hidden}
+    .public-chart-card h4{margin:0 0 10px;color:var(--gold)}
+    .public-chart-card iframe{display:block;width:100%;height:300px;border:0;border-radius:8px;background:#0b0b0b}
+    .public-chart-note{font-size:12px;margin:12px 0 0}
+    .public-open-account-wrap{text-align:center;margin:24px 0 4px}
+    .public-open-account{min-width:min(100%,320px);padding:16px 32px;font-size:17px;border-radius:12px}
+    .public-carousel-section{background:#0d0d0d;border-top:1px solid rgba(207,162,67,.15)}
+    .public-carousel-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+    .public-carousel-heading h3{margin:0}
+    .public-carousel-controls{display:flex;gap:8px}
+    .public-carousel-controls button{font-size:24px;min-width:44px;line-height:1}
+    .public-carousel-viewport{overflow:hidden;border-radius:16px}
+    .public-carousel-track{display:flex;transition:transform .55s ease;will-change:transform}
+    .public-carousel-slide{flex:0 0 100%;min-width:0;min-height:390px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:28px;padding:clamp(18px,4vw,42px);background:linear-gradient(135deg,#171717,#101010);border:1px solid rgba(207,162,67,.2);border-radius:16px}
+    .public-slide-image img{width:100%;max-height:340px;object-fit:cover;border-radius:12px}
+    .public-slide-kicker{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+    .public-slide-copy h3{margin:8px 0 12px;color:#f4d27a}
+    .public-slide-copy p,.public-slide-copy li{color:var(--muted)}
+    .public-account-grid,.public-payment-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+    .public-payment-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .public-account-grid .card,.public-payment-grid .card{min-width:0;padding:14px}
+    .public-account-grid h4,.public-payment-grid h4{font-size:14px}
+    .public-account-grid p,.public-payment-grid p{font-size:13px}
+    .public-payment-grid .thumb img{width:100%;height:130px;object-fit:cover;border-radius:8px}
+    .public-slide-disclaimer{font-size:12px}
+    .public-license-image{margin-top:18px}
+    .public-license-image img{max-width:480px;max-height:230px}
+    .public-contact-actions{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}
+    .public-contact-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px}
+    .public-carousel-dots{display:flex;justify-content:center;gap:9px;margin-top:16px}
+    .public-carousel-dots button{width:9px;height:9px;padding:0;border:0;border-radius:50%;background:#666;cursor:pointer}
+    .public-carousel-dots button[aria-current="true"]{background:var(--gold);transform:scale(1.3)}
+    @media(max-width:760px){.public-chart-grid{grid-template-columns:1fr}.public-chart-card iframe{height:270px}.public-carousel-slide{grid-template-columns:1fr;min-height:0;gap:18px}.public-slide-image img{max-height:240px}.public-account-grid{grid-template-columns:1fr}.public-payment-grid{grid-template-columns:1fr}.public-carousel-heading{align-items:flex-start}}
+    @media(prefers-reduced-motion:reduce){.public-carousel-track{transition:none}}
+  </style>
+  <script>
+    (function(){
+      const openAccount=document.getElementById('publicOpenAccountBtn');
+      if(openAccount) openAccount.addEventListener('click',()=>window.dispatchEvent(new CustomEvent('leones:openRegister')));
+      const track=document.getElementById('publicCarouselTrack');
+      const dots=document.getElementById('publicCarouselDots');
+      if(!track||!dots)return;
+      const slides=Array.from(track.children);
+      let active=0,timer=null;
+      const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function show(index){active=(index+slides.length)%slides.length;track.style.transform='translateX(-'+(active*100)+'%)';Array.from(dots.children).forEach((dot,i)=>dot.setAttribute('aria-current',i===active?'true':'false'));}
+      slides.forEach((_,i)=>{const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label','Ir a la diapositiva '+(i+1));dot.addEventListener('click',()=>{show(i);restart();});dots.appendChild(dot);});
+      document.getElementById('publicCarouselPrev')?.addEventListener('click',()=>{show(active-1);restart();});
+      document.getElementById('publicCarouselNext')?.addEventListener('click',()=>{show(active+1);restart();});
+      function restart(){if(timer)clearInterval(timer);if(!reduced)timer=setInterval(()=>show(active+1),7000);}
+      const carousel=document.getElementById('public-content-carousel');
+      carousel?.addEventListener('mouseenter',()=>{if(timer)clearInterval(timer);});
+      carousel?.addEventListener('mouseleave',restart);
+      show(0);restart();
+    })();
+  </script>
 </main>
 
 
