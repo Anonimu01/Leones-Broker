@@ -1082,6 +1082,25 @@ footer{
     font-size:14px;
   }
 }
+
+/* PC: enlace debajo de "Abrir Cuenta" en el video.
+   Se mantiene independiente del ajuste móvil. */
+@media (min-width:901px){
+  .hero-inner > div.forgot-link-placement[style*="text-align:right"]{
+    position:static !important;
+    top:auto !important;
+    right:auto !important;
+    bottom:auto !important;
+    left:auto !important;
+    order:3;
+    display:block;
+    flex:0 0 100%;
+    width:100%;
+    margin:8px 0 0 !important;
+    text-align:left !important;
+    z-index:20;
+  }
+}
 /* End deposit block styles */
 </style>
 
