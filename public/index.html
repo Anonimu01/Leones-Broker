@@ -7159,7 +7159,13 @@ async function loadPositionsInternal() {
         <div style="display:flex;justify-content:space-between;gap:10px;"><span>Margen</span><strong id="brokerAccountMargin">--</strong></div>
       </div>
     `;
-    right.appendChild(account);
+    const activosPanel = document.getElementById('activosPanel');
+    if (!activosPanel) {
+      throw new Error('No existe el panel privado Activos; no se puede reubicar la tarjeta de forma segura.');
+    }
+    const walletBox = activosPanel.querySelector('.table-box');
+    if (walletBox) walletBox.insertAdjacentElement('afterend', account);
+    else activosPanel.appendChild(account);
 
     const positions = document.createElement('section');
     positions.id = 'brokerPositionsPanel';
