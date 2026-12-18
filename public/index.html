@@ -6961,6 +6961,16 @@ async function loadPositionsInternal() {
       tradingPanel.dataset.leonesBottomBuilt = '1';
     }
 
+    // Mover el encabezado-resumen fuera de Overview y colocarlo en la cabecera de Trading.
+    // Se reutiliza el mismo nodo y sus IDs para conservar todas las actualizaciones existentes.
+    const tradingShell = tradingPanel?.querySelector('.broker-trading-shell');
+    const tradingSummaryHeader = document.getElementById('brokerSummaryPanel');
+    if (tradingShell && tradingSummaryHeader && tradingSummaryHeader.parentElement !== tradingShell) {
+      tradingSummaryHeader.style.width = '100%';
+      tradingSummaryHeader.style.margin = '0 0 14px';
+      tradingShell.insertBefore(tradingSummaryHeader, tradingShell.firstElementChild);
+    }
+
     const positionsPanel = document.getElementById('positionsPanel');
     if (positionsPanel && positionsPanel.dataset.leonesBottomBuilt !== '1') {
       positionsPanel.innerHTML = `
