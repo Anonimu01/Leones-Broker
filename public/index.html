@@ -176,10 +176,10 @@ main{
     position:absolute;
 
     /* POSICION EXACTA */
-    left:10px;
+    left:-70px;
 
-    /* LUZ ARRIBA, DETRÁS DEL TITULO */
-    top:220px;
+    /* LUZ DETRÁS DEL TITULO */
+    top:170px;
 
     /* TAMAÑO */
     width:640px;
@@ -216,12 +216,18 @@ main{
 }
 } /* ← ESTE } TE FALTABA */
 /* =========================
-   MOVIL = OCULTAR LUZ
+   LUZ TAMBIÉN VISIBLE EN MÓVIL
 ========================= */
 @media (max-width:900px){
 
   .hero-strip::after{
-    display:none !important;
+    display:block !important;
+    left:-54px;
+    top:138px;
+    width:min(430px, 115vw);
+    height:28px;
+    z-index:3;
+    pointer-events:none;
   }
 
 }
