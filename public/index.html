@@ -4827,6 +4827,104 @@ if (DEFAULT_SYMBOLS.length !== 400) {
         overflow:hidden;
       }
 
+      #${ROOT_ID} .broker-bottom-chart-stage{
+        position:relative;
+        width:100%;
+        height:clamp(520px, 76vh, 860px);
+        min-height:520px;
+        overflow:hidden;
+        border-radius:14px;
+        background:#050505;
+        isolation:isolate;
+      }
+      #${ROOT_ID} #leones_ext2_tv_chart_container_bottom{
+        position:absolute;
+        inset:0;
+        width:100%;
+        height:100%;
+        min-height:100%;
+        border-radius:14px;
+        z-index:1;
+      }
+      #${ROOT_ID} .broker-bottom-ticket-overlay{
+        position:absolute;
+        z-index:5;
+        left:16px;
+        right:16px;
+        bottom:16px;
+        display:flex;
+        justify-content:flex-end;
+        pointer-events:none;
+      }
+      #${ROOT_ID} .broker-bottom-ticket{
+        width:min(100%, 560px);
+        padding:12px;
+        border:1px solid rgba(226,184,88,.38);
+        border-radius:14px;
+        background:rgba(8,10,13,.82);
+        box-shadow:0 12px 34px rgba(0,0,0,.38);
+        backdrop-filter:blur(14px);
+        -webkit-backdrop-filter:blur(14px);
+        pointer-events:auto;
+      }
+      #${ROOT_ID} .broker-bottom-order-fields{
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:10px;
+        align-items:end;
+      }
+      #${ROOT_ID} .broker-bottom-order-buttons{
+        display:flex;
+        gap:8px;
+        margin-top:10px;
+      }
+      #${ROOT_ID} .broker-bottom-symbol-summary{
+        display:grid;
+        grid-template-columns:minmax(0,1.2fr) minmax(280px,1fr);
+        gap:12px;
+        align-items:stretch;
+      }
+      #${ROOT_ID} .broker-bottom-symbol-metrics{
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:8px;
+      }
+      #${ROOT_ID} .broker-bottom-symbol-metrics > div{
+        min-width:0;
+        padding:10px 12px;
+        border-radius:10px;
+        background:rgba(255,255,255,.045);
+        border:1px solid rgba(255,255,255,.045);
+      }
+      @media (max-width:700px){
+        #${ROOT_ID} .broker-bottom-chart-stage{
+          height:clamp(540px, 78vh, 720px);
+          min-height:540px;
+        }
+        #${ROOT_ID} .broker-bottom-ticket-overlay{
+          left:8px;
+          right:8px;
+          bottom:8px;
+        }
+        #${ROOT_ID} .broker-bottom-ticket{
+          width:100%;
+          padding:10px;
+          background:rgba(8,10,13,.88);
+        }
+        #${ROOT_ID} .broker-bottom-order-fields{
+          grid-template-columns:1fr 1fr;
+          gap:8px;
+        }
+        #${ROOT_ID} .broker-bottom-symbol-summary{
+          grid-template-columns:1fr;
+        }
+      }
+      @media (max-width:420px){
+        #${ROOT_ID} .broker-bottom-order-fields{
+          grid-template-columns:1fr;
+        }
+      }
+
       #${ROOT_ID} #brokerSymbolsPanel,
       #${ROOT_ID} #brokerChartPanel,
       #${ROOT_ID} #brokerTicketPanel,
@@ -6890,63 +6988,68 @@ async function loadPositionsInternal() {
             </div>
             <button class="btn glow" data-action="open-chart-bottom">Abrir gráfico</button>
           </div>
-          <div id="leones_ext2_tv_chart_container_bottom"></div>
 
-          <div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);">
-            <div style="font-weight:900;margin-bottom:10px;">Ticket de orden</div>
-            <div style="display:grid;gap:10px;">
-              <div style="margin-bottom:8px">
-                <label class="muted-small">Tipo</label>
-                <select id="order-type-bottom" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;">
-                  <option>Market</option>
-                  <option>Limit</option>
-                  <option>Stop Loss</option>
-                  <option>Take Profit</option>
-                  <option>Stop Limit</option>
-                </select>
-              </div>
+          <div class="broker-bottom-chart-stage">
+            <div id="leones_ext2_tv_chart_container_bottom"></div>
+            <div class="broker-bottom-ticket-overlay">
+              <div class="broker-bottom-ticket">
+                <div style="font-weight:900;margin-bottom:10px;">Ticket de orden</div>
+                <div class="broker-bottom-order-fields">
+                  <div style="min-width:0;">
+                    <label class="muted-small" for="order-type-bottom">Tipo</label>
+                    <select id="order-type-bottom" class="form-select" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#090909;color:#fff;">
+                      <option>Market</option>
+                      <option>Limit</option>
+                      <option>Stop Loss</option>
+                      <option>Take Profit</option>
+                      <option>Stop Limit</option>
+                    </select>
+                  </div>
 
-              <div id="priceBoxBottom" style="display:none;">
-                <label style="display:grid;gap:6px;">
-                  <span style="font-size:12px;opacity:.75;">Precio</span>
-                  <input id="order-price-bottom" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
-                </label>
-              </div>
+                  <div id="priceBoxBottom" style="display:none;min-width:0;">
+                    <label style="display:grid;gap:6px;">
+                      <span class="muted-small">Precio</span>
+                      <input id="order-price-bottom" type="number" min="0" step="0.01" placeholder="0.00" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#090909;color:#fff;" />
+                    </label>
+                  </div>
 
-              <label style="display:grid;gap:6px;">
-                <span style="font-size:12px;opacity:.75;">Monto / tamaño</span>
-                <input id="brokerOrderSizeBottom" type="number" min="0" step="0.01" placeholder="100" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#090909;color:#fff;" />
-              </label>
-
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
-                  <div style="font-size:12px;opacity:.75;">Apalancamiento</div>
-                  <div id="brokerLeverageValueBottom" style="font-weight:800;">--</div>
+                  <label style="display:grid;gap:6px;min-width:0;">
+                    <span class="muted-small">Monto / tamaño</span>
+                    <input id="brokerOrderSizeBottom" type="number" min="0" step="0.01" placeholder="100" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#090909;color:#fff;" />
+                  </label>
                 </div>
-                <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
-                  <div style="font-size:12px;opacity:.75;">Margen requerido</div>
-                  <div id="brokerMarginValueBottom" style="font-weight:800;">--</div>
-                </div>
-                <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
-                  <div style="font-size:12px;opacity:.75;">Capacidad operativa</div>
-                  <div id="brokerOperatingPowerValueBottom" style="font-weight:800;">--</div>
-                </div>
-                <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);">
-                  <div style="font-size:12px;opacity:.75;">Margen libre</div>
-                  <div id="brokerFreeMarginValueBottom" style="font-weight:800;">--</div>
-                </div>
-              </div>
 
-              <div style="display:flex;gap:8px;">
-                <button data-action="buy" class="btn glow" style="flex:1;">COMPRAR</button>
-                <button data-action="sell" class="btn ghost" style="flex:1;">VENDER</button>
+                <div class="broker-bottom-order-buttons">
+                  <button data-action="buy" class="btn glow" style="flex:1;">COMPRAR</button>
+                  <button data-action="sell" class="btn ghost" style="flex:1;">VENDER</button>
+                </div>
               </div>
             </div>
           </div>
 
-          <div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);">
+          <div style="margin-top:12px;padding:12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05);">
             <div style="font-weight:900;margin-bottom:10px;">Símbolo seleccionado</div>
-            <div id="brokerSymbolDetailsBottom" style="display:grid;gap:8px;">--</div>
+            <div class="broker-bottom-symbol-summary">
+              <div id="brokerSymbolDetailsBottom" style="display:grid;gap:8px;min-width:0;">--</div>
+              <div class="broker-bottom-symbol-metrics">
+                <div>
+                  <div style="font-size:12px;opacity:.75;">Apalancamiento</div>
+                  <div id="brokerLeverageValueBottom" style="font-weight:800;">--</div>
+                </div>
+                <div>
+                  <div style="font-size:12px;opacity:.75;">Capacidad operativa</div>
+                  <div id="brokerOperatingPowerValueBottom" style="font-weight:800;">--</div>
+                </div>
+                <div>
+                  <div style="font-size:12px;opacity:.75;">Margen requerido</div>
+                  <div id="brokerMarginValueBottom" style="font-weight:800;">--</div>
+                </div>
+                <div>
+                  <div style="font-size:12px;opacity:.75;">Margen libre</div>
+                  <div id="brokerFreeMarginValueBottom" style="font-weight:800;">--</div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       `;
@@ -6991,6 +7094,22 @@ async function loadPositionsInternal() {
     }
 
     updateOverviewSummary();
+
+    // El gráfico inferior se abre al disponer del símbolo activo; la función
+    // existente reutiliza la carga cuando el símbolo no ha cambiado.
+    const bottomChartHost = document.getElementById('leones_ext2_tv_chart_container_bottom');
+    if (meta && bottomChartHost) {
+      const autoSymbol = String(meta.tvSymbol || meta.symbol || '').trim();
+      if (autoSymbol && bottomChartHost.dataset.leonesAutoOpenFor !== autoSymbol) {
+        bottomChartHost.dataset.leonesAutoOpenFor = autoSymbol;
+        openTradingView(meta, 'leones_ext2_tv_chart_container_bottom').catch(error => {
+          console.warn('No se pudo abrir automáticamente el gráfico inferior:', error);
+          if (bottomChartHost.dataset.leonesAutoOpenFor === autoSymbol) {
+            bottomChartHost.dataset.leonesAutoOpenFor = '';
+          }
+        });
+      }
+    }
   }
 
   function ensureShell(root) {
