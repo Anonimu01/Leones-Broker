@@ -9388,5 +9388,56 @@ window.loadHistoryPanel = loadHistoryPanel;
   }
 }
 </style>
+
+<style id="public-support-desktop-center-only">
+/* Único ajuste solicitado: centrar el bloque de soporte en PC; móvil queda intacto. */
+@media (min-width: 1101px) {
+  #publicMain #public-support-section {
+    padding: 0 !important;
+  }
+  #publicMain #public-support-section > .container {
+    display: flex !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 220px !important;
+    padding: 0 !important;
+    align-items: stretch !important;
+  }
+  #publicMain #public-support-section .public-support-card {
+    display: flex !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 220px !important;
+    margin: 0 !important;
+    padding: 28px 40px !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+  }
+  #publicMain #public-support-section .public-support-card > .public-slide-copy {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    max-width: none !important;
+    text-align: center !important;
+  }
+  #publicMain #public-support-section .public-slide-kicker,
+  #publicMain #public-support-section .public-slide-copy h3,
+  #publicMain #public-support-section .public-slide-copy p {
+    text-align: center !important;
+  }
+  #publicMain #public-support-section .public-contact-actions {
+    display: flex !important;
+    width: 100% !important;
+    justify-content: center !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    margin: 14px 0 0 !important;
+  }
+}
+</style>
+
 </body>
 </html>
