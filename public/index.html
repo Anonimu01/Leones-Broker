@@ -1428,15 +1428,13 @@ footer{
       if(!track||!dots)return;
       const slides=Array.from(track.children);
       let active=0,timer=null;
-      const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       function show(index){active=(index+slides.length)%slides.length;track.style.transform='translateX(-'+(active*100)+'%)';Array.from(dots.children).forEach((dot,i)=>dot.setAttribute('aria-current',i===active?'true':'false'));}
       slides.forEach((_,i)=>{const dot=document.createElement('button');dot.type='button';dot.setAttribute('aria-label','Ir a la diapositiva '+(i+1));dot.addEventListener('click',()=>{show(i);restart();});dots.appendChild(dot);});
       document.getElementById('publicCarouselPrev')?.addEventListener('click',()=>{show(active-1);restart();});
       document.getElementById('publicCarouselNext')?.addEventListener('click',()=>{show(active+1);restart();});
-      function restart(){if(timer)clearInterval(timer);if(!reduced)timer=setInterval(()=>show(active+1),7000);}
-      const carousel=document.getElementById('public-content-carousel');
-      carousel?.addEventListener('mouseenter',()=>{if(timer)clearInterval(timer);});
-      carousel?.addEventListener('mouseleave',restart);
+      function restart(){if(timer)clearInterval(timer);timer=setInterval(()=>show(active+1),6000);}
+      // Avance automático continuo, incluso cuando el cursor está sobre el carrusel.
+      // Los controles manuales siguen disponibles y reinician el intervalo.
       show(0);restart();
     })();
   </script>
