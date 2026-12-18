@@ -5771,7 +5771,7 @@ function resolveTradingViewChartSymbol(meta = {}) {
     .toUpperCase()
     .split(':')
     .pop()
-    .replace(/[\\/\\s-]/g, '');
+    .replace(/[\/\s-]/g, '');
 
   const catalogueSymbol = cleanBase(meta.symbol);
   const suppliedTvSymbol = String(meta.tvSymbol || meta.tradingView || meta.tv || '').trim().toUpperCase();
