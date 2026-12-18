@@ -9056,5 +9056,121 @@ window.loadHistoryPanel = loadHistoryPanel;
 }
 </style>
 
+
+<style id="public-carousel-and-support-full-fit">
+/* Ajuste integral del carrusel y soporte: usar el espacio real de cada recuadro */
+#publicMain #public-content-carousel{
+  width:calc(100% - 32px)!important;
+  max-width:1240px!important;
+  box-sizing:border-box!important;
+}
+#publicMain #public-content-carousel>.container{
+  width:100%!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+}
+#publicMain #public-content-carousel .public-carousel-viewport{
+  width:100%!important;
+  box-sizing:border-box!important;
+  overflow:hidden!important;
+}
+#publicMain #public-content-carousel .public-carousel-slide{
+  width:100%!important;
+  min-width:100%!important;
+  box-sizing:border-box!important;
+  grid-template-columns:minmax(0,34%) minmax(0,1fr)!important;
+  align-items:stretch!important;
+  gap:clamp(16px,2.4vw,30px)!important;
+  padding:clamp(18px,2.6vw,34px)!important;
+  min-height:clamp(260px,27vw,360px)!important;
+}
+#publicMain #public-content-carousel .public-slide-image{
+  width:100%!important;
+  min-width:0!important;
+  min-height:190px!important;
+  align-self:stretch!important;
+}
+#publicMain #public-content-carousel .public-slide-image img{
+  width:100%!important;
+  height:100%!important;
+  min-height:190px!important;
+  max-height:300px!important;
+  object-fit:contain!important;
+  object-position:center!important;
+}
+#publicMain #public-content-carousel .public-slide-copy{
+  width:100%!important;
+  min-width:0!important;
+  align-self:center!important;
+}
+#publicMain #public-content-carousel .public-slide-copy h3{
+  font-size:clamp(19px,2.1vw,28px)!important;
+  line-height:1.22!important;
+}
+#publicMain #public-content-carousel .public-slide-copy p,
+#publicMain #public-content-carousel .public-slide-copy li{
+  font-size:clamp(13px,1.15vw,16px)!important;
+  line-height:1.45!important;
+}
+#publicMain #public-content-carousel .public-slide-copy .public-slide-image{
+  min-height:0!important;
+  margin:12px 0 0!important;
+}
+#publicMain #public-content-carousel .public-slide-copy .public-slide-image img{
+  height:auto!important;
+  min-height:0!important;
+  max-height:190px!important;
+  width:100%!important;
+  object-fit:contain!important;
+}
+#publicMain #public-support-section .container{
+  width:100%!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+}
+#publicMain #public-support-section .public-support-card{
+  width:100%!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+  margin:0!important;
+}
+#publicMain #public-support-section .public-slide-copy{
+  width:100%!important;
+  max-width:none!important;
+}
+@media(min-width:761px){
+  #publicMain #public-support-section{width:calc(100% - 32px)!important}
+  #publicMain #public-support-section .container{padding-inline:22px!important}
+}
+@media(max-width:760px){
+  #publicMain #public-content-carousel{width:calc(100% - 20px)!important}
+  #publicMain #public-content-carousel .public-carousel-slide{
+    grid-template-columns:minmax(0,30%) minmax(0,1fr)!important;
+    min-height:0!important;
+    gap:10px!important;
+    padding:12px!important;
+  }
+  #publicMain #public-content-carousel .public-slide-image{
+    min-height:100px!important;
+  }
+  #publicMain #public-content-carousel .public-slide-image img{
+    min-height:100px!important;
+    max-height:180px!important;
+  }
+  #publicMain #public-content-carousel .public-slide-copy h3{
+    font-size:clamp(14px,4vw,18px)!important;
+  }
+  #publicMain #public-content-carousel .public-slide-copy p,
+  #publicMain #public-content-carousel .public-slide-copy li{
+    font-size:clamp(11px,3vw,13px)!important;
+  }
+  #publicMain #public-content-carousel .public-slide-copy .public-slide-image img{
+    min-height:0!important;
+    max-height:150px!important;
+  }
+  #publicMain #public-support-section .public-support-card{padding:16px!important}
+}
+</style>
+
 </body>
 </html>
