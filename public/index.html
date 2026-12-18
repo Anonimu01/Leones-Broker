@@ -1141,6 +1141,61 @@ footer{
 }
 </style>
 
+<style id="public-carousel-all-screens-compact">
+/* Presentación compacta del carrusel público tanto en PC como en móvil */
+#publicMain .public-carousel-section{padding:7px 0 !important;margin-top:10px !important;margin-bottom:10px !important}
+#publicMain .public-carousel-section .container{width:calc(100% - 28px) !important;max-width:1080px;padding:10px 0 !important}
+#publicMain .public-carousel-heading{margin-bottom:8px !important;gap:8px;align-items:center !important}
+#publicMain .public-carousel-heading h3{font-size:clamp(18px,1.8vw,22px) !important;line-height:1.15}
+#publicMain .public-carousel-controls{gap:5px}
+#publicMain .public-carousel-controls button{min-width:34px;width:34px;height:34px;padding:3px;font-size:19px !important}
+#publicMain .public-carousel-viewport{border-radius:10px}
+#publicMain .public-carousel-slide{
+  grid-template-columns:minmax(0,30%) minmax(0,1fr) !important;
+  align-items:center !important;
+  gap:14px !important;
+  min-height:148px !important;
+  height:auto;
+  padding:12px !important;
+  border-radius:10px !important;
+}
+#publicMain .public-slide-image{min-width:0;margin:0}
+#publicMain .public-slide-image img{
+  display:block;width:100% !important;height:112px !important;max-height:112px !important;
+  object-fit:cover;border-radius:8px
+}
+#publicMain .public-slide-copy{min-width:0}
+#publicMain .public-slide-kicker{font-size:10px;letter-spacing:.08em}
+#publicMain .public-slide-copy h3{font-size:17px !important;line-height:1.18;margin:4px 0 6px !important}
+#publicMain .public-slide-copy p,#publicMain .public-slide-copy li{font-size:12px !important;line-height:1.35 !important}
+#publicMain .public-slide-copy ul{padding-left:16px;margin:4px 0}
+#publicMain .public-slide-disclaimer{font-size:10px !important;line-height:1.25}
+#publicMain .public-account-grid,#publicMain .public-payment-grid{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:6px !important;margin-top:8px !important}
+#publicMain .public-account-grid .card,#publicMain .public-payment-grid .card{padding:8px !important;min-width:0}
+#publicMain .public-account-grid h4,#publicMain .public-payment-grid h4{font-size:11px !important}
+#publicMain .public-account-grid p,#publicMain .public-payment-grid p{font-size:10px !important;line-height:1.25}
+#publicMain .public-payment-grid .thumb img{height:64px !important}
+#publicMain .public-license-image{margin-top:8px}
+#publicMain .public-license-image img{max-height:120px;max-width:100%}
+#publicMain .public-contact-actions{gap:6px;margin:8px 0}
+#publicMain .public-contact-btn{min-height:34px;padding:6px 9px;font-size:11px}
+@media(max-width:760px){
+  #publicMain .public-carousel-section .container{width:calc(100% - 16px) !important;padding:7px 0 !important}
+  #publicMain .public-carousel-slide{grid-template-columns:minmax(0,32%) minmax(0,1fr) !important;gap:9px !important;min-height:112px !important;padding:9px !important}
+  #publicMain .public-slide-image img{height:78px !important;max-height:78px !important}
+  #publicMain .public-slide-kicker{font-size:9px}
+  #publicMain .public-slide-copy h3{font-size:14px !important;margin:3px 0 4px !important}
+  #publicMain .public-slide-copy p,#publicMain .public-slide-copy li{font-size:10px !important;line-height:1.25 !important}
+  #publicMain .public-account-grid,#publicMain .public-payment-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:5px !important;margin-top:6px !important}
+  #publicMain .public-account-grid .card,#publicMain .public-payment-grid .card{padding:6px !important}
+  #publicMain .public-account-grid h4,#publicMain .public-payment-grid h4{font-size:10px !important}
+  #publicMain .public-account-grid p,#publicMain .public-payment-grid p{font-size:9px !important}
+  #publicMain .public-payment-grid .thumb img{height:48px !important}
+  #publicMain .public-license-image img{max-height:90px}
+  #publicMain .public-contact-btn{min-height:30px;padding:5px 7px;font-size:10px}
+}
+</style>
+
 <style id="public-app-shell-refinement">
 /* Presentación tipo aplicación: únicamente la página pública */
 #publicMain{
