@@ -8955,33 +8955,30 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-live-charts-mobile-clean">
-/* Solo en móvil: vista limpia de los cuatro gráficos, en tarjetas 2 x 2 */
+/* Vista tipo mercado compacto: solo móvil; carrusel y escritorio permanecen intactos */
 @media(max-width:760px){
+  #publicMain #public-market-charts{padding-top:8px!important;padding-bottom:8px!important}
+  #publicMain #public-market-charts .container{padding-top:0!important;padding-bottom:0!important}
+  #publicMain #public-market-charts .container > h3,
+  #publicMain #public-market-charts .public-chart-note,
+  #publicMain #public-market-charts > .container > p.muted{display:none!important}
   #publicMain #public-market-charts .public-chart-grid{
-    display:grid!important;
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
     gap:7px!important;
   }
   #publicMain #public-market-charts .public-chart-card{
-    min-width:0!important;overflow:hidden!important;padding:0!important;
-    border:0!important;border-radius:8px!important;background:transparent!important;
-    box-shadow:none!important;
+    display:block!important;min-width:0!important;overflow:hidden!important;
+    padding:0!important;margin:0!important;border:0!important;border-radius:9px!important;
+    background:#17191b!important;box-shadow:none!important;
   }
-  #publicMain #public-market-charts .public-chart-card h4,
-  #publicMain #public-market-charts .public-chart-note,
-  #publicMain #public-market-charts > .container > p.muted{
-    display:none!important;
-  }
+  #publicMain #public-market-charts .public-chart-card h4{display:none!important}
   #publicMain #public-market-charts .public-chart-card iframe{
-    display:block!important;width:100%!important;height:158px!important;
-    min-height:158px!important;border:0!important;border-radius:8px!important;
-    background:#101214!important;
+    display:block!important;width:100%!important;height:145px!important;
+    min-height:145px!important;border:0!important;border-radius:9px!important;
+    background:#17191b!important;
   }
-  #publicMain #public-market-charts .public-open-account-wrap{
-    margin:5px 0 8px!important;
-  }
+  #publicMain #public-market-charts .public-open-account-wrap{margin:5px 0 8px!important}
 }
-</style>
 
 
 <style id="public-carousel-content-fit-final">
