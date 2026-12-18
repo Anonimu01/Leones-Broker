@@ -1083,22 +1083,29 @@ footer{
   }
 }
 
-/* PC: enlace debajo de "Abrir Cuenta" en el video.
-   Se mantiene independiente del ajuste móvil. */
+/* PC: colocar el enlace inmediatamente debajo de "Abrir Cuenta"
+   dentro del bloque del video, antes de "Iniciar Sesión". */
 @media (min-width:901px){
-  .hero-inner > div.forgot-link-placement[style*="text-align:right"]{
+  .hero-inner .cta-group #ctaAbrir{
+    order:1;
+  }
+  .hero-inner .cta-group .forgot-link-placement{
     position:static !important;
     top:auto !important;
     right:auto !important;
     bottom:auto !important;
     left:auto !important;
-    order:3;
+    order:2;
     display:block;
     flex:0 0 100%;
     width:100%;
     margin:8px 0 0 !important;
+    transform:none !important;
     text-align:left !important;
     z-index:20;
+  }
+  .hero-inner .cta-group #ctaLogin{
+    order:3;
   }
 }
 /* End deposit block styles */
