@@ -1797,8 +1797,7 @@ footer{
             </div>
           </article>
           <article class="public-carousel-slide">
-            <div class="public-slide-copy">
-              <span class="public-slide-kicker">Opera desde donde prefieras</span>
+            <div class="public-slide-copy">              <span class="public-slide-kicker">Opera desde donde prefieras</span>
               <h3>Plataformas de Trading Intuitivas y Potentes</h3>
               <p>Opera desde cualquier lugar con nuestras plataformas diseñadas para tu éxito.</p>
               <div class="public-account-grid">
@@ -3597,8 +3596,7 @@ if (resetForm) {
 
 <style>
   :root{
-    --bg:#070707; --surface:#0f0f0f; --muted:#9aa0a6; --text:#e9e6e0;
-    --gold:#d4af37; --danger:#cf304a; --line:rgba(255,255,255,0.06);
+    --bg:#070707; --surface:#0f0f0f; --muted:#9aa0a6; --text:#e9e6e0;    --gold:#d4af37; --danger:#cf304a; --line:rgba(255,255,255,0.06);
     --focus-glow: rgba(212,175,55,0.14);
   }
   *{box-sizing:border-box;margin:0;padding:0}
@@ -4830,8 +4828,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       #${ROOT_ID} .broker-bottom-chart-stage{
         position:relative;
         width:100%;
-        height:clamp(680px, 82vh, 980px);
-        min-height:680px;
+        height:clamp(900px, 110vh, 1320px);
+        min-height:900px;
         overflow:hidden;
         border-radius:14px;
         background:#050505;
@@ -4926,8 +4924,8 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       }
       @media (max-width:700px){
         #${ROOT_ID} .broker-bottom-chart-stage{
-          height:clamp(600px, 76vh, 780px);
-          min-height:600px;
+          height:clamp(760px, 100vh, 1080px);
+          min-height:760px;
         }
         #${ROOT_ID} .broker-bottom-ticket-overlay{
           left:8px;
@@ -5398,7 +5396,6 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       position.unrealizedPnl = pnl;
       changed = true;
     });
-
     if (changed) {
       renderPositions();
       updateOverviewSummary();
@@ -7197,8 +7194,7 @@ async function loadPositionsInternal() {
       <div id="brokerSymbolsScroll">
         <div id="brokerMarketTabs"></div>
         <div id="brokerSymbolsGrid"></div>
-      </div>
-    `;
+      </div>    `;
     left.appendChild(symbols);
 
     const chart = document.createElement('section');
@@ -8997,8 +8993,7 @@ async function loadHistoryPanel(force = false) {
       return;
     }
 
-    if (!force && !tbody.dataset.loaded) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">Cargando transacciones…</td></tr>';
+    if (!force && !tbody.dataset.loaded) {      tbody.innerHTML = '<tr><td colspan="6" class="muted">Cargando transacciones…</td></tr>';
     }
 
     const controller = new AbortController();
