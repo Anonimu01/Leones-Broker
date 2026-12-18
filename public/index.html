@@ -8601,9 +8601,6 @@ function createFloatingTradesPanel() {
           <div>Entry: ${entry}</div>
           <div>Price: ${price}</div>
 
-          <button data-close="${p.symbol}" style="margin-top:4px;background:#222;color:#fff;border:none;padding:4px 6px;cursor:pointer;">
-            ❌ Cerrar
-          </button>
 
         </div>
       `;
@@ -8644,14 +8641,6 @@ function createFloatingTradesPanel() {
      🔥 CLICK EVENTS
   ========================= */
   div.addEventListener("click", (e) => {
-
-    const closeBtn = e.target.closest("[data-close]");
-    if (closeBtn) {
-      e.stopPropagation();
-      closeTrade(closeBtn.dataset.close);
-      return;
-    }
-
     const row = e.target.closest(".tradeItem");
     if (!row) return;
 
