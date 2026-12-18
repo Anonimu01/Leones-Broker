@@ -9374,24 +9374,19 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-open-account-spacing-adjustment">
-/* Mantener ABRIR CUENTA en su misma columna, pegado a la parte superior del bloque de mercados con un pequeño margen; separado de los gráficos. */
+/* Subir visualmente el botón sin cambiar su columna ni alterar el espacio reservado para los gráficos. */
 #publicMain #public-market-charts .public-open-account-wrap{
   display:flex!important;
   justify-content:center!important;
   margin:3px 0 18px!important;
+  transform:translateY(-8px)!important;
 }
 @media(max-width:760px){
   #publicMain #public-market-charts .public-open-account-wrap{
     margin:2px 0 15px!important;
+    transform:translateY(-6px)!important;
   }
 }
-</style>
-
-
-
-<style id="public-support-section-visibility">
-/* Ocultar por completo el bloque de soporte/contacto en todos los dispositivos. Se conserva el HTML y sus datos; solo deja de mostrarse en la página pública. */
-#publicMain #public-support-section{display:none!important}
 </style>
 </body>
 </html>
