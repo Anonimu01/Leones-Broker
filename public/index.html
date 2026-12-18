@@ -1498,6 +1498,22 @@ footer{
 }
 </style>
 
+<style id="hero-video-mobile-light-overlay">
+/* En móvil, reducir casi por completo la capa oscura para que el video y su gráfico se distingan. */
+@media (max-width:900px){
+  .hero-strip::before{
+    background:linear-gradient(
+      90deg,
+      rgba(0,0,0,0.10) 0%,
+      rgba(0,0,0,0.08) 20%,
+      rgba(0,0,0,0.06) 36%,
+      rgba(0,0,0,0.03) 60%,
+      rgba(0,0,0,0.01) 100%
+    ) !important;
+  }
+}
+</style>
+
 </head>
 
 
