@@ -9374,13 +9374,15 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-open-account-spacing-adjustment">
-/* Botón Abrir Cuenta ligeramente más arriba y con mayor separación de los gráficos. */
+/* Mantener ABRIR CUENTA en su misma columna, pegado a la parte superior del bloque de mercados con un pequeño margen; separado de los gráficos. */
 #publicMain #public-market-charts .public-open-account-wrap{
-  margin:2px 0 18px!important;
+  display:flex!important;
+  justify-content:center!important;
+  margin:3px 0 18px!important;
 }
 @media(max-width:760px){
   #publicMain #public-market-charts .public-open-account-wrap{
-    margin:1px 0 15px!important;
+    margin:2px 0 15px!important;
   }
 }
 </style>
