@@ -1061,6 +1061,91 @@ footer{
 </style>
 
   
+
+<style id="public-app-shell-refinement">
+/* Presentación tipo aplicación: únicamente la página pública */
+#publicMain{
+  width:min(100% - 40px, 1280px);
+  max-width:1280px;
+  margin:0 auto;
+  padding-top:88px;
+  padding-bottom:28px;
+  overflow:hidden;
+  background:linear-gradient(180deg,#0b0b0b 0%,#090909 100%);
+  border-left:1px solid rgba(207,162,67,.10);
+  border-right:1px solid rgba(207,162,67,.10);
+  box-shadow:0 18px 70px rgba(0,0,0,.32);
+}
+#publicMain > .hero-strip{
+  width:calc(100% - 32px);
+  min-height:clamp(500px, calc(100vh - 150px), 720px);
+  margin:16px auto 22px;
+  border:1px solid rgba(207,162,67,.17);
+  border-radius:20px;
+  box-shadow:0 14px 42px rgba(0,0,0,.34);
+}
+#publicMain .hero-content.container,
+#publicMain > section:not(.hero-strip) > .container,
+#publicMain .public-market-section .container,
+#publicMain .public-carousel-section .container,
+#publicMain .public-support-section .container{
+  width:calc(100% - 48px);
+  max-width:1120px;
+  margin-left:auto;
+  margin-right:auto;
+}
+#publicMain .hero-inner{
+  max-width:1120px;
+  margin:0 auto;
+  padding:28px 18px;
+  grid-template-columns:minmax(0,1fr) minmax(0,.9fr);
+  gap:28px;
+}
+#publicMain .hero-text h2{font-size:clamp(30px,3.4vw,48px)}
+#publicMain > section:not(.hero-strip){
+  width:calc(100% - 32px);
+  margin:18px auto;
+  border:1px solid rgba(255,255,255,.045);
+  border-radius:18px;
+  overflow:hidden;
+}
+#publicMain > section[style*="padding:36px"]{padding:24px 0 !important}
+#publicMain > section[style*="padding:36px"] > .container{padding:18px 0}
+#publicMain .public-market-section,
+#publicMain .public-carousel-section{width:calc(100% - 32px);margin:18px auto;border-radius:18px}
+#publicMain .public-support-section{width:calc(100% - 32px);margin:12px auto 22px;border-radius:18px}
+#publicMain .public-market-section .container,
+#publicMain .public-carousel-section .container,
+#publicMain .public-support-section .container{width:calc(100% - 44px);max-width:1120px}
+#publicMain .public-chart-grid{gap:14px}
+#publicMain .public-chart-card iframe{height:230px}
+#publicMain .public-carousel-slide{min-height:280px}
+#publicMain .public-support-card{max-width:860px}
+@media(max-width:760px){
+  #publicMain{width:calc(100% - 16px);padding-top:76px;border-radius:0 0 16px 16px}
+  #publicMain > .hero-strip{width:calc(100% - 16px);min-height:0;margin:10px auto 14px;border-radius:15px}
+  #publicMain .hero-content.container,
+  #publicMain > section:not(.hero-strip) > .container{width:calc(100% - 20px)}
+  #publicMain .hero-inner{grid-template-columns:1fr;gap:12px;padding:24px 12px}
+  #publicMain .hero-text h2{font-size:clamp(27px,7vw,38px)}
+  #publicMain .hero-visual{min-height:260px;max-height:340px;margin:0;border-radius:16px}
+  #publicMain .hero-visual img{min-height:260px;max-height:340px}
+  #publicMain > section:not(.hero-strip),
+  #publicMain .public-market-section,
+  #publicMain .public-carousel-section,
+  #publicMain .public-support-section{width:calc(100% - 16px);margin:12px auto;border-radius:15px}
+  #publicMain > section[style*="padding:36px"]{padding:18px 0 !important}
+  #publicMain .public-market-section .container,
+  #publicMain .public-carousel-section .container,
+  #publicMain .public-support-section .container{width:calc(100% - 22px)}
+}
+@media(min-width:761px) and (max-width:1050px){
+  #publicMain{width:calc(100% - 24px)}
+  #publicMain .hero-inner{grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:16px;padding:22px}
+  #publicMain .hero-text h2{font-size:clamp(28px,3.6vw,40px)}
+}
+</style>
+
 </head>
 
 
