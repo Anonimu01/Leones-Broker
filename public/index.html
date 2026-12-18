@@ -6007,9 +6007,8 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
     renderBottomPanels();
 
     if (openChart) {
-      const tradingPanel = document.getElementById('tradingPanel');
-      const tradingIsVisible = !!tradingPanel && getComputedStyle(tradingPanel).display !== 'none';
-      const chartContainerId = tradingIsVisible
+      const privateTradingChart = document.getElementById('leones_ext2_tv_chart_container_bottom');
+      const chartContainerId = privateTradingChart
         ? 'leones_ext2_tv_chart_container_bottom'
         : 'leones_ext2_tv_chart_container';
       openTradingView(meta, chartContainerId).catch(e => setMessage(e?.message || 'No se pudo abrir el gráfico', 'error'));
