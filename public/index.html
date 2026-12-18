@@ -1746,9 +1746,9 @@ footer{
   <!-- GRÁFICOS PÚBLICOS: solo informativos; sin funciones de operación -->
   <section id="public-market-charts" class="public-market-section">
     <div class="container">
+      <div class="public-open-account-wrap"><button type="button" class="btn glow public-open-account" id="publicOpenAccountBtn">ABRIR CUENTA</button></div>
       <h3>Mercados en Tiempo Real</h3>
       <p class="muted">Consulta la evolución de cuatro mercados desde la página pública.</p>
-      <div class="public-open-account-wrap"><button type="button" class="btn glow public-open-account" id="publicOpenAccountBtn">ABRIR CUENTA</button></div>
       <div class="public-chart-grid">
         <article class="public-chart-card"><h4>Oro · XAU/USD</h4><iframe title="Gráfico de Oro XAU/USD" src="https://www.tradingview.com/widgetembed/?symbol=OANDA%3AXAUUSD&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=0&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=0&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
         <article class="public-chart-card"><h4>Amazon · AMZN</h4><iframe title="Gráfico de Amazon AMZN" src="https://www.tradingview.com/widgetembed/?symbol=NASDAQ%3AAMZN&interval=1&hidesidetoolbar=1&hide_top_toolbar=1&hide_legend=0&symboledit=0&saveimage=0&toolbarbg=0b0b0b&theme=dark&style=1&timezone=America%2FSanto_Domingo&withdateranges=0&hideideas=1&studies=[]" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></article>
@@ -9374,17 +9374,17 @@ window.loadHistoryPanel = loadHistoryPanel;
 
 
 <style id="public-open-account-spacing-adjustment">
-/* Subir visualmente el botón sin cambiar su columna ni alterar el espacio reservado para los gráficos. */
+/* Botón arriba dentro del mismo contenedor, centrado y con apenas unos píxeles de aire respecto al borde superior. */
 #publicMain #public-market-charts .public-open-account-wrap{
   display:flex!important;
   justify-content:center!important;
-  margin:3px 0 18px!important;
-  transform:translateY(-8px)!important;
+  margin:2px 0 12px!important;
+  padding:0!important;
+  transform:none!important;
 }
 @media(max-width:760px){
   #publicMain #public-market-charts .public-open-account-wrap{
-    margin:2px 0 15px!important;
-    transform:translateY(-6px)!important;
+    margin:2px 0 10px!important;
   }
 }
 </style>
