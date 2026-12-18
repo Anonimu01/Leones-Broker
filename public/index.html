@@ -4781,10 +4781,11 @@ if (DEFAULT_SYMBOLS.length !== 400) {
       root.id = ROOT_ID;
     }
 
-    if (root.parentElement !== overview) {
-      const overviewCards = overview.querySelector('.cards');
-      if (overviewCards) overview.insertBefore(root, overviewCards);
-      else overview.insertBefore(root, overview.firstElementChild);
+    const overviewCards = overview.querySelector('.cards');
+    const rootIsBelowSummaryCards = overviewCards && overviewCards.nextElementSibling === root;
+    if (root.parentElement !== overview || (overviewCards && !rootIsBelowSummaryCards)) {
+      if (overviewCards) overviewCards.insertAdjacentElement('afterend', root);
+      else overview.appendChild(root);
     }
     return root;
   }
@@ -8255,10 +8256,13 @@ function showOnlyPanel(id) {
       return;
     }
 
-    if (overview.style.display !== "none" && root.parentElement !== overview) {
+    if (overview.style.display !== "none") {
       const overviewCards = overview.querySelector(".cards");
-      if (overviewCards) overview.insertBefore(root, overviewCards);
-      else overview.insertBefore(root, overview.firstElementChild);
+      const rootIsBelowSummaryCards = overviewCards && overviewCards.nextElementSibling === root;
+      if (root.parentElement !== overview || (overviewCards && !rootIsBelowSummaryCards)) {
+        if (overviewCards) overviewCards.insertAdjacentElement("afterend", root);
+        else overview.appendChild(root);
+      }
     }
   }
 
