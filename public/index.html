@@ -1037,7 +1037,7 @@ footer{
    debajo de botones inferiores
    lado izquierdo
 ========================= */
-.hero-inner > div[style*="text-align:right"]{
+.hero-inner .forgot-link-placement{
   position:absolute !important;
   bottom:80px;
   left:24px;
@@ -1062,17 +1062,17 @@ footer{
     position:relative;
   }
 
-  .hero-inner > div[style*="text-align:right"]{
-   top:auto;
-    bottom:auto;
-    right:10px;
-
-    transform:translateY(-420px);
-
-    left:auto;
-    text-align:right !important;
-}
+  .hero-inner .forgot-link-placement{
+    position:static !important;
+    order:3;
+    flex:0 0 100%;
+    width:100%;
+    margin-top:8px !important;
+    transform:none !important;
+    text-align:left !important;
+  }
   #forgotPasswordLink{
+    display:inline-flex;
     font-size:14px;
   }
 }
@@ -1533,15 +1533,13 @@ footer{
             <!-- also glowing CTAs -->
             <button class="btn glow" id="ctaAbrir">Abrir Cuenta</button>
             <button class="btn ghost glow" id="ctaLogin">Iniciar Sesión</button>
+            <div class="forgot-link-placement" style="text-align:right;margin-top:10px">
+              <a href="#" id="forgotPasswordLink" style="color:var(--gold);font-size:14px;font-weight:600;">
+                ¿Olvidaste tu contraseña?
+              </a>
+            </div>
           </div>
         </div>
-
-    <div style="text-align:right;margin-top:10px">
-  <a href="#" id="forgotPasswordLink" 
-     style="color:var(--gold);font-size:14px;font-weight:600;">
-     ¿Olvidaste tu contraseña?
-  </a>
-</div>
 
    <!-- MODAL RECUPERAR CONTRASEÑA -->
 <div id="forgotModal" class="forgot-modal">
