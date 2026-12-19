@@ -6076,6 +6076,21 @@ async function openTradingView(meta, containerId = 'leones_ext2_tv_chart_contain
 
     syncMenuButtonVisibility();
     window.addEventListener('resize', syncMenuButtonVisibility);
+
+    if (!document.documentElement.dataset.privateSidebarOutsideBound) {
+      document.documentElement.dataset.privateSidebarOutsideBound = '1';
+      document.addEventListener('click', event => {
+        if (!window.matchMedia('(max-width:1000px)').matches) return;
+        const sidebar = document.getElementById('sidebar');
+        const floatingButton = document.getElementById('floatingMenuBtn');
+        const toggleButton = document.getElementById('sidebarToggle');
+        if (!sidebar || sidebar.classList.contains('hidden')) return;
+        const target = event.target;
+        if (sidebar.contains(target) || floatingButton?.contains(target) || toggleButton?.contains(target)) return;
+        sidebar.classList.add('hidden');
+        syncMenuButtonVisibility();
+      });
+    }
   }
 
   function bindOrderUi() {
