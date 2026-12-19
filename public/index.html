@@ -3740,6 +3740,40 @@ if (resetForm) {
 
   .muted-small{color:var(--muted);font-size:12px}
   .kbd {background:#0b0b0b;border:1px solid var(--line);padding:4px 6px;border-radius:6px;font-weight:700;color:var(--muted);font-size:12px}
+  /* En móvil, cada vista privada ocupa todo el alto útil entre cabecera y navegación inferior. */
+  @media (max-width:1000px) {
+    #privateArea_full {
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+    #privateArea_full .main-wrap {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+      box-sizing: border-box;
+    }
+    #privateArea_full .layout {
+      flex: 1 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+      min-height: calc(100vh - 80px);
+      min-height: calc(100dvh - 80px);
+      padding: 16px 12px calc(76px + env(safe-area-inset-bottom, 0px));
+      box-sizing: border-box;
+    }
+    #privateArea_full .layout > .panel {
+      width: 100%;
+      min-width: 0;
+      min-height: calc(100vh - 172px);
+      min-height: calc(100dvh - 172px - env(safe-area-inset-bottom, 0px));
+      height: auto;
+      align-self: stretch;
+      box-sizing: border-box;
+    }
+  }
 </style>
 
 <div id="privateArea_full" style="display:none;">
